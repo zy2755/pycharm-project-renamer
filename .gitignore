@@ -14,10 +14,7 @@ env/
 # 测试与调试产物
 tests/_lab/
 tests/_e2e/
-_shot*.png
-_b[0-9]*.png
-_c[0-9]*.png
-_f[0-9]*.png
+_*.png
 *.log
 
 # 编辑器 / 系统
