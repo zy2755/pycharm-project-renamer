@@ -1,0 +1,9 @@
+# 默认按文本处理，仓库内存 LF
+* text=auto
+
+# 二进制，绝不转换
+*.png binary
+*.ico binary
+
+# 启动脚本是 GBK 编码 + CRLF，必须原样保留
+*.bat binary
