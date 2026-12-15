@@ -360,16 +360,33 @@ def repair(venv: VenvInfo, old_root: str | os.PathLike, new_root: str | os.PathL
 
 def _run(cmd: list[str], timeout: int = 60) -> tuple[int, str]:
     try:
+        # 子进程管道 stdout 默认跟系统 locale（中文 Windows 是 GBK），
+        # 不强制 UTF-8 的话中文路径会被解码成乱码，自检误报「部分完成」
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         proc = subprocess.run(
             [str(c) for c in cmd],
             capture_output=True,
             timeout=timeout,
             creationflags=CREATE_NO_WINDOW,
+            env=env,
         )
         out = (proc.stdout or b"") + (proc.stderr or b"")
         return proc.returncode, out.decode("utf-8", errors="replace").strip()
     except (OSError, subprocess.SubprocessError) as exc:
         return -1, str(exc)
+
+
+def _has_old_path(text: str, old_norm: str) -> bool:
+    """旧路径必须是完整路径段：新名字以旧名字开头时（爬虫工具 → 爬虫工具Pro）
+    新路径包含旧路径前缀，裸子串匹配会误报残留。"""
+    tn = os.path.normcase(paths.normalize(text))
+    start = 0
+    while (i := tn.find(old_norm, start)) != -1:
+        j = i + len(old_norm)
+        if j == len(tn) or tn[j] in "\\/":
+            return True
+        start = i + 1
+    return False
 
 
 def verify(venv: VenvInfo, old_root: str | os.PathLike | None = None) -> list[str]:
@@ -405,7 +422,7 @@ def verify(venv: VenvInfo, old_root: str | os.PathLike | None = None) -> list[st
         text, _enc = decode_shebang(hit[2])
         if not Path(text).is_file():
             problems.append(f"{exe.name} 里的 shebang 指向不存在的文件：{text}")
-        elif old_norm and old_norm in os.path.normcase(paths.normalize(text)):
+        elif old_norm and _has_old_path(text, old_norm):
             problems.append(f"{exe.name} 仍残留旧路径：{text}")
 
     # 4) 真正跑一次 pip.exe（最能说明问题）

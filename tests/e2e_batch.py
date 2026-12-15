@@ -45,7 +45,8 @@ def make_project(path: Path, venv: bool = False) -> None:
 
 def run_pip(venv: Path) -> tuple[int, str]:
     exe = venv / ("Scripts/pip.exe" if os.name == "nt" else "bin/pip")
-    p = subprocess.run([str(exe), "--version"], capture_output=True)
+    env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    p = subprocess.run([str(exe), "--version"], capture_output=True, env=env)
     return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace")
 
 

@@ -191,8 +191,11 @@ def scan_others(root: Path, old_root: Path, venv_roots: list[Path],
                 exclude: list[Path] | None = None) -> list[tuple[str, int]]:
     """只读扫描：项目里还有哪些文件写着旧路径（不修改，只报告）。"""
     old_norm = paths.normalize(old_root)
-    pattern = re.compile(re.escape(old_norm.encode("utf-8")), re.IGNORECASE)
-    pattern_gbk = re.compile(re.escape(old_norm.encode("gbk", errors="ignore")), re.IGNORECASE)
+    # 边界 lookahead：新名字以旧名字开头时，新路径含旧路径前缀，不能算残留
+    boundary = rb"(?=[\\/\"'\s]|$)"
+    pattern = re.compile(re.escape(old_norm.encode("utf-8")) + boundary, re.IGNORECASE)
+    pattern_gbk = re.compile(re.escape(old_norm.encode("gbk", errors="ignore")) + boundary,
+                             re.IGNORECASE)
     skip = {os.path.normcase(str(p)) for p in venv_roots}
     skip.update(os.path.normcase(str(p)) for p in (exclude or []))
     skip.add(os.path.normcase(str(Path(root) / ".idea")))

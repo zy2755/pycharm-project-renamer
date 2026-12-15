@@ -191,13 +191,17 @@ rename_tool/
   idefix.py             .idea 配置修复
   project.py            改名总流程、预检、回滚
   batch.py              批量：扫项目、命名规则、逐项执行
-  gui.py                图形界面
+  gui.py                图形界面（深色亚克力主题）
+  ui_widgets.py         自绘控件：圆角卡片/渐变页眉/分段/开关/指标卡/滚动条
 tests/
   e2e.py                端到端测试（造真项目、真 venv 来跑）
   e2e_batch.py          批量模式的端到端测试
   make_lab.py           造仿真 PyCharm 项目
   gui_smoke.py          界面冒烟测试
   gui_batch_smoke.py    批量界面冒烟（真的点一次「开始」）
+  ui_flow.py            三页完整交互流程测试（真点击/双击/滚轮/拖拽 + 断言）
+  ui_smooth.py          动效流畅度探针（补间帧间隔断言 + 开关 6 倍放大裁切）
+  ui_shot.py            三页界面截图（造假项目逐页截）
   screenshot.py         截图小工具（GDI，无第三方依赖）
 ```
 
@@ -206,6 +210,8 @@ tests/
 ```bash
 python tests/e2e.py
 python tests/e2e_batch.py
+python tests/ui_flow.py     # 三页交互流程（造真 venv，约一分钟）
+python tests/ui_smooth.py   # 切页/开关动效帧率与抗锯齿检查
 ```
 
 ---
