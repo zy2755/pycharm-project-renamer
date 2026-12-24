@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import idefix, paths, venvfix
+from . import idefix, ideglobal, paths, venvfix
 
 Log = Callable[[str], None]
 
@@ -40,6 +40,7 @@ class Options:
     venv_mode: str = MODE_AUTO
     clean_pyc: bool = True
     scan_others: bool = True
+    fix_ide_sdk: bool = True          # 同步 PyCharm 全局解释器表（jdk.table.xml）
 
 
 @dataclass
@@ -74,6 +75,7 @@ class Result:
     renamed: bool = False
     plan: Plan | None = None
     idea: idefix.IdeaReport | None = None
+    ide_sdk: ideglobal.SyncReport | None = None
     venvs: list[VenvOutcome] = field(default_factory=list)
     scan_hits: list[tuple[str, int]] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
@@ -242,6 +244,31 @@ def _clean_project_caches(root: Path, venv_roots: list[Path]) -> int:
     return n
 
 
+def _sync_ide_sdks(old_root: Path, new_root: Path, res: Result, log: Log,
+                   title: str = "同步 PyCharm 全局解释器表…") -> ideglobal.SyncReport | None:
+    """同步 PyCharm 全局解释器表里指向旧路径的 SDK 条目（失败只记日志，不中断）。"""
+    log(title)
+    try:
+        srep = ideglobal.sync_sdks(old_root, new_root)
+    except Exception as exc:                      # noqa: BLE001
+        log(f"  同步解释器表时出错：{exc}")
+        return None
+    if res.ide_sdk is None:
+        res.ide_sdk = srep
+    else:
+        res.ide_sdk.merge(srep)
+    if srep.skipped_running:
+        log("  PyCharm 正在运行，先跳过（关掉 PyCharm 后再运行一次即可）")
+    elif srep.sdk_count:
+        log(f"  更新了 {srep.sdk_count} 个 SDK 条目，原配置已备份")
+    elif srep.problems:
+        for prob in srep.problems:
+            log(f"  问题：{prob}")
+    else:
+        log("  没有指向旧路径的条目，无需改动")
+    return srep
+
+
 def _handle_venv(plan: Plan, old_v: venvfix.VenvInfo, new_root: Path, opts: Options,
                  frozen: dict[str, str], res: Result, log: Log) -> None:
     """处理单个虚拟环境：修 / 重建 / 验证。"""
@@ -336,6 +363,12 @@ def execute(plan: Plan, opts: Options, log: Log = lambda _m: None) -> Result:
         except Exception as exc:                      # noqa: BLE001 —— 不能让单个配置文件毁掉整个流程
             log(f"  .idea 修复时出错：{exc}")
 
+        # ---- 2b. 同步 PyCharm 全局解释器表（jdk.table.xml）----
+        # 它按 .iml 里的 jdkName 查 SDK 的 homePath；不改的话，PyCharm 会报
+        # Cannot run program "旧路径\.venv\Scripts\python.exe"
+        if opts.fix_ide_sdk:
+            _sync_ide_sdks(old_root, new_root, res, log)
+
     # ---- 3. 修虚拟环境 ----
     if opts.fix_venv:
         for old_v in plan.venvs:
@@ -390,12 +423,24 @@ def repair_only(root: str | os.PathLike, opts: Options, log: Log = lambda _m: No
         res.fatal = "没找到虚拟环境"
         return res
 
+    candidates: list[Path] = []
+    seen_old: set[str] = set()
+
+    def _remember(p: Path) -> None:
+        key = os.path.normcase(paths.normalize(str(p)))
+        if key in seen_old or paths.same_path(p, root):
+            return
+        seen_old.add(key)
+        candidates.append(p)
+
     for v in venvs:
         outcome = VenvOutcome(venv=v)
         res.venvs.append(outcome)
         log(f"检查 {v.name} …")
 
         old_roots = venvfix.guess_old_roots(v, root)
+        for old in old_roots:
+            _remember(old)
         if not old_roots:
             outcome.action = "skipped"
             outcome.message = "里面的路径都是对的，不用修"
@@ -419,6 +464,22 @@ def repair_only(root: str | os.PathLike, opts: Options, log: Log = lambda _m: No
         outcome.problems = venvfix.verify(v, old_root)
         for prob in outcome.problems:
             log(f"  仍未通过：{prob}")
+
+    # PyCharm 全局解释器表 + .idea 里残留的旧引用：
+    # 就算 venv 已经修好（exe 里是新路径），这一层也可能是旧的。
+    if opts.fix_ide_sdk:
+        for old in ideglobal.guess_old_roots(root, [v.root for v in venvs]):
+            _remember(old)
+        for old in candidates:
+            srep = _sync_ide_sdks(old, root, res, log,
+                                  title=f"同步 PyCharm 解释器表（{old.name} → {root.name}）…")
+            if srep is not None and srep.sdk_count:
+                try:
+                    irep = idefix.fix_idea(root, root.name, root.name, old)
+                    if irep.touched_files:
+                        log(f"  同步了 .idea 里的 {len(set(irep.touched_files))} 个配置文件")
+                except Exception as exc:              # noqa: BLE001
+                    log(f"  .idea 同步时出错：{exc}")
 
     res.ok = all(o.action != "failed" and not o.problems for o in res.venvs)
     return res

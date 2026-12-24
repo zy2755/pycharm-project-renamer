@@ -68,6 +68,7 @@ def cmd_rename(args) -> int:
         venv_mode=args.mode,
         clean_pyc=not args.keep_pycache,
         scan_others=not args.no_scan,
+        fix_ide_sdk=not args.no_ide_sdk,
     )
     plan = project.build_plan(args.path, args.name, opts)
 
@@ -85,6 +86,8 @@ def cmd_rename(args) -> int:
         print(f"  1. 目录改名 → {plan.new_name}")
         if opts.fix_idea and plan.idea:
             print("  2. 修复 .idea 里的路径与模块名")
+            if opts.fix_ide_sdk:
+                print("     并同步 PyCharm 全局解释器表（PyCharm 开着时会跳过）")
         for v in plan.venvs:
             print(f"  3. 修复虚拟环境 {v.name}（{len(venvfix.entry_points(v))} 个入口程序）")
         return 0
@@ -101,6 +104,11 @@ def cmd_rename(args) -> int:
         print(f"  虚拟环境 {v.venv.name}：{v.message}")
         for p in v.problems:
             print(f"    - {p}")
+    if res.ide_sdk:
+        if res.ide_sdk.skipped_running:
+            print("  PyCharm 全局解释器表：PyCharm 正在运行，已跳过（关掉后再跑一次即可）")
+        elif res.ide_sdk.sdk_count:
+            print(f"  PyCharm 全局解释器表：已同步 {res.ide_sdk.sdk_count} 个 SDK 条目（原配置已备份）")
     if res.scan_hits:
         print(f"  另有 {len(res.scan_hits)} 个文件还提到旧路径（未修改）：")
         for rel, n in res.scan_hits[:20]:
@@ -111,11 +119,14 @@ def cmd_rename(args) -> int:
 
 
 def cmd_repair(args) -> int:
-    opts = project.Options(new_name="", clean_pyc=not args.keep_pycache)
+    opts = project.Options(new_name="", clean_pyc=not args.keep_pycache,
+                           fix_ide_sdk=not args.no_ide_sdk)
     res = project.repair_only(args.path, opts, _log)
     if res.fatal:
         print(f"[失败] {res.fatal}")
         return 1
+    if res.ide_sdk and res.ide_sdk.sdk_count:
+        print(f"PyCharm 全局解释器表：已同步 {res.ide_sdk.sdk_count} 个 SDK 条目（原配置已备份）")
     return 0 if res.ok else 1
 
 
@@ -169,6 +180,7 @@ def cmd_batch(args) -> int:
         venv_mode=args.mode,
         clean_pyc=not args.keep_pycache,
         scan_others=not args.no_scan,
+        fix_ide_sdk=not args.no_ide_sdk,
     )
     print()
     rep = batch.run_batch(
@@ -201,6 +213,8 @@ def main() -> int:
     p_ren.add_argument("--no-idea", action="store_true", help="不碰 .idea")
     p_ren.add_argument("--no-venv", action="store_true", help="不碰虚拟环境")
     p_ren.add_argument("--no-scan", action="store_true", help="不扫描其它文件")
+    p_ren.add_argument("--no-ide-sdk", action="store_true",
+                       help="不同步 PyCharm 全局解释器表（jdk.table.xml）")
     p_ren.add_argument("--keep-pycache", action="store_true", help="保留 __pycache__")
     p_ren.set_defaults(func=cmd_rename)
 
@@ -217,12 +231,16 @@ def main() -> int:
     p_bat.add_argument("--no-idea", action="store_true")
     p_bat.add_argument("--no-venv", action="store_true")
     p_bat.add_argument("--no-scan", action="store_true")
+    p_bat.add_argument("--no-ide-sdk", action="store_true",
+                       help="不同步 PyCharm 全局解释器表")
     p_bat.add_argument("--keep-pycache", action="store_true")
     p_bat.set_defaults(func=cmd_batch)
 
     p_rep = sub.add_parser("repair", help="只修虚拟环境（救回已改坏的项目）")
     p_rep.add_argument("path")
     p_rep.add_argument("--keep-pycache", action="store_true")
+    p_rep.add_argument("--no-ide-sdk", action="store_true",
+                       help="不同步 PyCharm 全局解释器表")
     p_rep.set_defaults(func=cmd_repair)
 
     args = ap.parse_args()

@@ -16,7 +16,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-from rename_tool import batch, project  # noqa: E402
+from rename_tool import batch, ideglobal, project  # noqa: E402
+
+# 测试不碰真实的 PyCharm 全局配置（jdk.table.xml）
+ideglobal.find_tables = lambda *_a, **_k: []
+ideglobal.pycharm_running = lambda: False
 
 BASE_PY = Path(sys.executable)
 LAB = (Path("D:/Projects/_e2e_batch") if os.name == "nt"

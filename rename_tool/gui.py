@@ -358,13 +358,15 @@ class App(tk.Tk):
         opts.grid(row=4, column=0, sticky="ew", padx=pad, pady=(0, self.s(10)))
         self.var_idea = tk.BooleanVar(value=True)
         self.var_venv = tk.BooleanVar(value=True)
+        self.var_ide_sdk = tk.BooleanVar(value=True)
         self.var_scan = tk.BooleanVar(value=True)
         row1 = tk.Frame(opts, bg=CARD)
         row1.pack(fill="x", padx=self.s(14), pady=(self.s(12), self.s(8)))
         for text, var, padl in (
             ("修复 .idea 配置", self.var_idea, 0),
-            ("修复虚拟环境", self.var_venv, 22),
-            ("扫描其它文件里的旧路径（只报告）", self.var_scan, 22),
+            ("修复虚拟环境", self.var_venv, 20),
+            ("同步 PyCharm 解释器表", self.var_ide_sdk, 20),
+            ("扫描旧路径（只报告）", self.var_scan, 20),
         ):
             uw.Toggle(row1, text, var, k=self.k, outer=CARD).pack(
                 side="left", padx=(self.s(padl), 0))
@@ -1052,6 +1054,7 @@ class App(tk.Tk):
             fix_venv=self.var_venv.get(),
             venv_mode=self.var_mode.get(),
             scan_others=self.var_scan.get(),
+            fix_ide_sdk=self.var_ide_sdk.get(),
         )
 
     def _make_batch_opts(self, name: str) -> project.Options:
@@ -1061,6 +1064,7 @@ class App(tk.Tk):
             fix_venv=self.var_b_venv.get(),
             venv_mode=self.var_b_mode.get(),
             scan_others=self.var_b_scan.get(),
+            fix_ide_sdk=self.var_b_idea.get(),      # 批量页不另设开关，跟「修复 .idea」联动
         )
 
     def _preview(self, quiet: bool = False) -> project.Plan | None:
@@ -1092,6 +1096,8 @@ class App(tk.Tk):
                 lines.append(f"虚拟环境：{len(plan.venvs)} 个，会被修好")
             if plan.idea:
                 lines.append(".idea：会修模块名和绝对路径")
+                if self.var_ide_sdk.get():
+                    lines.append("解释器表：会同步 PyCharm 全局配置里指向旧路径的 SDK 条目")
             for w in plan.warnings:
                 lines.append(f"提醒：{w}")
             self._append_log("— 预演 —")
@@ -1291,6 +1297,14 @@ class App(tk.Tk):
             extra = (f"\n\n另外有 {len(res.scan_hits)} 个文件里还写着旧路径"
                      "（比如自己配置里写死的路径），工具没有擅自改，"
                      "需要的话在记录里看清单。")
+        sdk = getattr(res, "ide_sdk", None)
+        if sdk is not None:
+            if sdk.skipped_running:
+                extra += ("\n\nPyCharm 刚才在运行，全局解释器表没有同步；"
+                          "关掉 PyCharm 后用「只修虚拟环境」再点一次就能补上。")
+            elif sdk.sdk_count:
+                extra += (f"\n\nPyCharm 全局解释器表已同步 {sdk.sdk_count} 个条目"
+                          "（原配置已备份），重启 PyCharm 后生效。")
 
         target = ""
         if res and res.plan:

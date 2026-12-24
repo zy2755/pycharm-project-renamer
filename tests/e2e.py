@@ -18,7 +18,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-from rename_tool import idefix, paths, project, venvfix  # noqa: E402
+from rename_tool import idefix, ideglobal, paths, project, venvfix  # noqa: E402
+
+# 测试不碰真实的 PyCharm 全局配置（jdk.table.xml）
+ideglobal.find_tables = lambda *_a, **_k: []
+ideglobal.pycharm_running = lambda: False
 
 BASE_PY = Path(sys.executable)
 LAB = Path("D:/Projects/_e2e") if os.name == "nt" else Path(tempfile.gettempdir()) / "_e2e"
