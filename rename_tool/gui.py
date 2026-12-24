@@ -1,4 +1,4 @@
-"""图形界面：深色亚克力风格（参照 Mechrevo_Widget），一个窗口，两步操作。"""
+"""图形界面：Win11 原生云母（Mica）风格，左侧导航 + 右侧内容层。"""
 
 from __future__ import annotations
 
@@ -13,16 +13,24 @@ from tkinter import filedialog, messagebox, ttk
 from . import batch, dnd, project, venvfix
 from . import ui_widgets as uw
 
-FONT = uw.FONT
-BG = uw.BG
+BASE = uw.BASE
+BG = uw.BASE
+LAYER = uw.LAYER
 CARD = uw.CARD
-INSET = uw.INSET
-ACCENT = uw.PURPLE
+CTL = uw.CTL
+INSET = uw.CTL
+ACCENT = uw.ACCENT
 TEXT = uw.INK
 INK = uw.INK
 MUTED = uw.MUTED
-OK_COLOR = uw.GREEN
-WARN_COLOR = uw.AMBER
+OK_COLOR = uw.SUCCESS
+WARN_COLOR = uw.CAUTION
+
+# 字体族要等 Tk 建好才知道机器上装了哪个，App.__init__ 里补
+FONT = "Segoe UI Variable Text"
+FONT_SEMI = "Microsoft YaHei UI"
+MONO_FONT = "Cascadia Mono"
+ICON_FONT = "Segoe Fluent Icons"
 
 
 def _enable_dpi() -> None:
@@ -49,6 +57,12 @@ class App(tk.Tk):
         super().__init__()
         # 96 DPI 是设计基准，其它缩放按比例放大
         self.k = max(1.0, self.winfo_fpixels("1i") / 96.0)
+
+        global FONT, FONT_SEMI, MONO_FONT, ICON_FONT
+        FONT = uw.font(self, 10)[0]
+        FONT_SEMI = uw.font(self, 10, semi=True)[0]
+        MONO_FONT = uw.font(self, 10, mono=True)[0]
+        ICON_FONT = uw.font(self, 10, icon=True)[0]
 
         self.title("PyCharm 项目改名小助手")
 
@@ -83,7 +97,7 @@ class App(tk.Tk):
         self.batch_items: list[batch.Item] = []
         self._cnt_ok = 0
         self._cnt_bad = 0
-        self._status = ("待机", uw.INK)
+        self._status = ("待机", uw.FAINT)
 
         self._init_style()
         self._build()
@@ -122,54 +136,87 @@ class App(tk.Tk):
         except tk.TclError:
             pass
 
-        style.configure(".", font=(FONT, 10), background=BG, foreground=TEXT)
-        style.configure("TFrame", background=BG)
-        style.configure("TLabel", background=BG, foreground=TEXT)
+        style.configure(".", font=(FONT, 10), background=BASE, foreground=TEXT)
+        style.configure("TFrame", background=BASE)
+        style.configure("TLabel", background=BASE, foreground=TEXT)
 
-        style.configure("Batch.Treeview", font=(FONT, 9), rowheight=self.s(26),
-                        background=INSET, fieldbackground=INSET,
+        # 表格直接坐在卡片上：没有井，行高 32，选中行只提亮不铺色
+        style.configure("Batch.Treeview", font=(FONT, 9), rowheight=self.s(32),
+                        background=CARD, fieldbackground=CARD,
                         foreground=TEXT, borderwidth=0, relief="flat",
-                        bordercolor=INSET, lightcolor=INSET, darkcolor=INSET)
-        style.configure("Batch.Treeview.Heading", font=(FONT, 9, "bold"),
-                        background=uw.mix(uw.INSET, "#ffffff", 0.06), foreground=MUTED, relief="flat",
-                        borderwidth=0, padding=(self.s(6), self.s(5)))
+                        bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
+        style.configure("Batch.Treeview.Heading", font=(FONT, 9),
+                        background=uw.mix(CARD, "#ffffff", 0.04),
+                        foreground=MUTED, relief="flat",
+                        borderwidth=0, padding=(self.s(8), self.s(7)))
         style.map("Batch.Treeview.Heading",
-                  background=[("active", uw.mix(uw.INSET, "#ffffff", 0.10))])
+                  background=[("active", uw.mix(CARD, "#ffffff", 0.07))])
         style.map("Batch.Treeview",
-                  background=[("selected", uw.mix(uw.BG, "#ffffff", 0.20))],
+                  background=[("selected", uw.mix(CARD, "#ffffff", 0.11))],
                   foreground=[("selected", "#ffffff")])
 
     # ------------------------------------------------------------------ 布局
 
     def _build(self) -> None:
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)      # 内容区
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
 
-        self.header = uw.GradientBand(
-            self, height=78, stops=["#14586c", "#1b4a7a", "#3b3f7e"], k=self.k)
-        self.header.grid(row=0, column=0, sticky="ew")
-        self.header.create_text(self.s(22), self.s(15), anchor="nw",
-                                text="PyCharm 项目改名小助手",
-                                font=(FONT, 16, "bold"), fill=uw.INK)
-        self.header.create_text(self.s(22), self.s(47), anchor="nw",
-                                text="改目录名 · 修 .idea · 顺手把虚拟环境救活（不用重装依赖）",
-                                font=(FONT, 9), fill="#cfe8ef")
-        self.header.bind("<Configure>", lambda _e: self._draw_status(), add="+")
-        self._draw_status()
+        # ------------------------------------------------ 左侧导航
+        nav = tk.Frame(self, bg=BASE)
+        nav.grid(row=0, column=0, sticky="nsew")
 
-        tabwrap = tk.Frame(self, bg=BG)
-        tabwrap.grid(row=1, column=0, sticky="ew",
-                     padx=self.s(18), pady=(self.s(12), self.s(10)))
+        brand = tk.Frame(nav, bg=BASE)
+        brand.pack(fill="x", padx=self.s(18), pady=(self.s(20), self.s(14)))
+        side = self.s(32)
+        mark = tk.Canvas(brand, width=side, height=side, bg=BASE,
+                         highlightthickness=0, bd=0)
+        mark.pack(side="left")
+        self._mark_img = uw.aa_photo(mark, side, side, [
+            uw.rr_layer(side, side, 0, 0, side, side, 7 * self.k, uw.ACCENT)])
+        mark.create_image(0, 0, anchor="nw", image=self._mark_img)
+        mark.create_text(side / 2, side / 2, text="\ue8ac",
+                         font=(ICON_FONT, 14), fill=uw.ON_ACCENT)
+        names = tk.Frame(brand, bg=BASE)
+        names.pack(side="left", padx=(self.s(10), 0))
+        tk.Label(names, text="改名小助手", bg=BASE, fg=uw.INK,
+                 font=(FONT_SEMI, 12, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(names, text="PyCharm 项目", bg=BASE, fg=uw.MUTED,
+                 font=(FONT, 8), anchor="w").pack(anchor="w")
+
         self.var_tab = tk.StringVar(value="0")
-        self.nb = uw.Segmented(
-            tabwrap, [("项目改名", "0"), ("批量改名", "1"), ("只修虚拟环境", "2")],
-            self.var_tab, k=self.k, outer=BG, height=38,
-            colors=[uw.PURPLE, uw.PURPLE, uw.PURPLE])
-        self.nb.pack(fill="x")
+        self.nb = uw.NavView(
+            nav, [("项目改名", "0", "\ue8ac"),
+                  ("批量改名", "1", "\ue8fd"),
+                  ("只修虚拟环境", "2", "\ue90f")],
+            self.var_tab, k=self.k, outer=BASE, width=200, item_h=38, size=10)
+        self.nb.pack(fill="x", padx=(self.s(8), self.s(6)))
         self.var_tab.trace_add("write", lambda *_a: self._show_page())
 
-        pages = tk.Frame(self, bg=BG)
-        pages.grid(row=2, column=0, sticky="nsew")
+        tk.Frame(nav, bg=BASE).pack(fill="both", expand=True)
+
+        foot = tk.Frame(nav, bg=BASE)
+        foot.pack(fill="x", padx=self.s(18), pady=(0, self.s(18)))
+        self.badge_status = uw.Badge(foot, "待机", uw.FAINT, k=self.k,
+                                     outer=BASE)
+        self.badge_status.pack(anchor="w")
+        self.badge_count = uw.Badge(foot, "还没有项目", uw.FAINT, k=self.k,
+                                    outer=BASE)
+        self.badge_count.pack(anchor="w", pady=(self.s(8), 0))
+        tk.Label(foot, text="改名前请先关闭 PyCharm", bg=BASE, fg=uw.FAINT,
+                 font=(FONT, 8), anchor="w").pack(anchor="w",
+                                                  pady=(self.s(10), 0))
+
+        # ------------------------------------------------ 右侧内容层
+        content = uw.RoundedFrame(self, fill=LAYER, border=uw.STROKE_DIM,
+                                  radius=8, outer=BASE, k=self.k,
+                                  corners=("nw",))
+        content.grid(row=0, column=1, sticky="nsew")
+        content.grid_columnconfigure(0, weight=1)
+        content.grid_rowconfigure(0, weight=1)
+
+        pages = tk.Frame(content, bg=LAYER)
+        pages.grid(row=0, column=0, sticky="nsew", padx=self.s(24),
+                   pady=(self.s(18), self.s(10)))
         pages.grid_columnconfigure(0, weight=1)
         pages.grid_rowconfigure(0, weight=1)
         self._pages = []
@@ -178,29 +225,19 @@ class App(tk.Tk):
         self._page_tween = uw._Tween(self)
         for builder in (self._build_rename_tab, self._build_batch_tab,
                         self._build_repair_tab):
-            page = tk.Frame(pages, bg=BG)
+            page = tk.Frame(pages, bg=LAYER)
             page.grid(row=0, column=0, sticky="nsew")
-            # 内容放内层 place 帧：切页只平移 x，不触发整页重排
-            inner = tk.Frame(page, bg=BG)
+            # 内容放内层 place 帧：切页只平移 y，不触发整页重排
+            inner = tk.Frame(page, bg=LAYER)
             inner.place(x=0, y=0, relwidth=1, relheight=1)
             builder(inner)
             self._pages.append(page)
             self._inners.append(inner)
         self._show_page()
 
-        logwrap = self._build_log()
-        logwrap.grid(row=3, column=0, sticky="nsew",
-                     padx=self.s(18), pady=(self.s(10), self.s(8)))
-        self.grid_rowconfigure(3, weight=0)
-
-        foot = tk.Frame(self, bg=BG, height=self.s(40))
-        foot.grid(row=4, column=0, sticky="ew")
-        foot.grid_propagate(False)
-        self.badge_count = uw.Badge(foot, "还没有项目", uw.FAINT, k=self.k, outer=BG)
-        self.badge_count.place(x=self.s(18), y=self.s(7))
-        tk.Label(foot, text="改名前请先关闭 PyCharm · 深色亚克力主题",
-                 bg=BG, fg=uw.FAINT, font=(FONT, 8)).place(
-            relx=1.0, x=-self.s(18), y=self.s(13), anchor="ne")
+        logwrap = self._build_log(content)
+        logwrap.grid(row=1, column=0, sticky="nsew", padx=self.s(24),
+                     pady=(0, self.s(16)))
         self.bind("<Configure>", self._on_resize)
 
     def _on_resize(self, _e=None) -> None:
@@ -227,92 +264,60 @@ class App(tk.Tk):
         self._pages[idx].tkraise()
         inner = self._inners[idx]
         if prev is None or prev == idx:
-            inner.place_configure(x=0)
+            inner.place_configure(x=0, y=0)
             return
-        # 与分段滑块同方向、同时长（224ms）滑入，观感连贯
-        off = self.s(16) * (1 if idx > prev else -1)
-        self._page_tween.run(off, 0, uw.DUR * 1.6,
-                             lambda x: inner.place_configure(x=int(round(x))))
+        # 入场：内容从上方 14px 落到位（250ms CubicEase），不会盖住下面的记录区
+        self._page_tween.run(-self.s(14), 0, 250,
+                             lambda y: inner.place_configure(y=int(round(y))))
 
     def _set_status(self, text: str, dot: str) -> None:
         self._status = (text, dot)
-        self._draw_status()
-
-    def _draw_status(self) -> None:
-        import tkinter.font as tkfont
-        w, h = self.header.winfo_width(), self.header.winfo_height()
-        if w < 40:
-            return
-        text, dot = self._status
-        f = (FONT, 9)
-        bw = int(tkfont.Font(root=self, font=f).measure(text) + self.s(40))
-        bh = int(self.s(26))
-        x0 = w - self.s(18) - bw
-        y0 = (h - bh) / 2
-        if getattr(self, "_hb_key", None) != (bw, bh, dot):
-            self._hb_key = (bw, bh, dot)
-            chipbg = uw.mix(uw.BG, "#000000", 0.35)
-            dr = self.s(3)
-            cx, cy = self.s(13), bh / 2
-            self._hb_img = uw.aa_photo(self.header, bw, bh, [
-                uw.rect_layer(bw, bh, uw._stops_color(
-                    self.header._stops, min(1.0, (x0 + bw / 2) / w))),
-                uw.rr_layer(bw, bh, 0, 0, bw, bh, uw.R_CHIP * self.k,
-                            uw.BORDER_DIM),
-                uw.rr_layer(bw, bh, 1, 1, bw - 1, bh - 1,
-                            uw.R_CHIP * self.k - 1, chipbg),
-                uw.circle_layer(bw, bh, cx, cy, dr * 2,
-                                uw.mix(chipbg, dot, 0.28)),
-                uw.circle_layer(bw, bh, cx, cy, dr, dot)])
-            if getattr(self, "_hb_item", None) is None:
-                self._hb_item = self.header.create_image(0, 0, anchor="nw")
-                self._hb_txt = self.header.create_text(0, 0, anchor="w", font=f)
-            self.header.itemconfigure(self._hb_item, image=self._hb_img)
-        self.header.coords(self._hb_item, x0, y0)
-        self.header.itemconfigure(self._hb_txt, text=text, fill=uw.INK)
-        self.header.coords(self._hb_txt, x0 + self.s(22), h / 2 + 1)
+        self.badge_status.set(text, dot)
 
     def _field_card(self, parent, row, label: str, var: tk.StringVar,
                     btn_text: str, btn_cmd, on_return=None,
                     on_focus=None) -> None:
-        card = uw.RoundedFrame(parent, fill=CARD, border=uw.BORDER,
-                               radius=9, outer=BG, k=self.k)
+        card = uw.RoundedFrame(parent, fill=CARD, border=uw.STROKE,
+                               radius=8, outer=LAYER, k=self.k)
         card.grid(row=row, column=0, sticky="ew", pady=(0, self.s(10)))
         card.grid_columnconfigure(0, weight=1)
         tk.Label(card, text=label, bg=CARD, fg=uw.CARD_LABEL,
-                 font=(FONT, 9, "bold")).grid(
+                 font=(FONT, 9)).grid(
             row=0, column=0, columnspan=2, sticky="w",
-            padx=self.s(14), pady=(self.s(10), self.s(4)))
-        wrap = uw.RoundedFrame(card, fill=INSET, border=uw.BORDER_DIM,
-                               radius=7, outer=CARD, k=self.k)
+            padx=self.s(14), pady=(self.s(10), self.s(6)))
+        wrap = uw.RoundedFrame(card, fill=CTL, border=uw.STROKE_DIM,
+                               radius=uw.R_CTL, outer=CARD, k=self.k)
         wrap.grid(row=1, column=0, sticky="ew",
                   padx=(self.s(14), self.s(8)), pady=(0, self.s(12)))
-        entry = tk.Entry(wrap, textvariable=var, bg=INSET, fg=uw.INK,
+        entry = tk.Entry(wrap, textvariable=var, bg=CTL, fg=uw.INK,
                          insertbackground=uw.INK, relief="flat",
                          font=(FONT, 10), highlightthickness=0,
-                         disabledbackground=INSET, disabledforeground=MUTED)
+                         disabledbackground=CTL, disabledforeground=MUTED)
         entry.pack(fill="x", padx=self.s(10), pady=self.s(7))
+        # WinUI 输入框：聚焦时描边换成强调色
+        entry.bind("<FocusIn>", lambda _e: wrap.set_border(uw.ACCENT))
+        entry.bind("<FocusOut>", lambda _e: wrap.set_border(uw.STROKE_DIM))
         if on_return:
             entry.bind("<Return>", lambda _e: on_return())
         if on_focus:
             entry.bind("<FocusOut>", lambda _e: on_focus())
-        uw.PillButton(card, btn_text, command=btn_cmd, kind="ghost", k=self.k,
-                      outer=CARD, size=9, height=32).grid(
+        uw.Button(card, btn_text, command=btn_cmd, kind="normal", k=self.k,
+                  outer=CARD, size=9, height=32).grid(
             row=1, column=1, sticky="e", padx=(0, self.s(14)),
             pady=(0, self.s(12)))
         return card
 
     def _detect_card(self, parent, row, height: int) -> tk.Text:
-        card = uw.RoundedFrame(parent, fill=CARD, border=uw.BORDER,
-                               radius=9, outer=BG, k=self.k)
+        card = uw.RoundedFrame(parent, fill=CTL, border=uw.STROKE_DIM,
+                               radius=8, outer=LAYER, k=self.k)
         card.grid(row=row, column=0, sticky="nsew", pady=(0, self.s(10)))
         card.grid_columnconfigure(0, weight=1)
         card.grid_rowconfigure(0, weight=1)
-        txt = tk.Text(card, height=height, bg=CARD, fg=uw.MAIN_CARD, relief="flat",
-                      font=(FONT, 9), wrap="word", padx=self.s(8),
-                      pady=self.s(6), highlightthickness=0,
+        txt = tk.Text(card, height=height, bg=CTL, fg=uw.MAIN_INSET,
+                      relief="flat", font=(FONT, 9), wrap="word",
+                      padx=self.s(10), pady=self.s(8), highlightthickness=0,
                       insertbackground=uw.INK,
-                      selectbackground=uw.mix(uw.BG, "#ffffff", 0.20))
+                      selectbackground=uw.mix(CTL, "#ffffff", 0.16))
         txt.grid(row=0, column=0, sticky="nsew",
                  padx=self.s(12), pady=self.s(12))
         txt.configure(state="disabled")
@@ -323,44 +328,55 @@ class App(tk.Tk):
             parent, [("能修就修，修不好再重建", project.MODE_AUTO),
                      ("只原位修补", project.MODE_REPAIR),
                      ("直接重建（要联网）", project.MODE_REBUILD)],
-            var, k=self.k, outer=outer, height=32,
-            colors=[uw.PURPLE, uw.BLUE, uw.PINK], size=9)
+            var, k=self.k, outer=outer, height=32, size=9)
 
-    def _build_rename_tab(self, tab: tk.Frame) -> None:
-        tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(3, weight=1)
-        pad = self.s(18)
+    def _page_head(self, page: tk.Frame, title: str, caption: str) -> tk.Frame:
+        """页头（标题 + 一句话说明）+ 放内容的 body 帧。"""
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(1, weight=1)
+        head = tk.Frame(page, bg=LAYER)
+        head.grid(row=0, column=0, sticky="ew", pady=(0, self.s(14)))
+        tk.Label(head, text=title, bg=LAYER, fg=uw.INK,
+                 font=(FONT_SEMI, 16, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(head, text=caption, bg=LAYER, fg=uw.MUTED,
+                 font=(FONT, 9), anchor="w").pack(anchor="w",
+                                                  pady=(self.s(3), 0))
+        body = tk.Frame(page, bg=LAYER)
+        body.grid(row=1, column=0, sticky="nsew")
+        body.grid_columnconfigure(0, weight=1)
+        return body
+
+    def _build_rename_tab(self, page: tk.Frame) -> None:
+        body = self._page_head(
+            page, "项目改名",
+            "改目录名，顺手把 .venv 和 .idea 一起修好 —— 不用重装依赖。")
+        body.grid_rowconfigure(3, weight=1)
 
         self.var_path = tk.StringVar()
-        self._field_card(tab, 0, "项目目录", self.var_path, "浏览…",
+        self._field_card(body, 0, "项目目录", self.var_path, "浏览…",
                          self._browse, self._detect, self._detect)
-        for c in tab.grid_slaves(row=0):
-            c.grid_configure(padx=pad)
 
         self.var_name = tk.StringVar()
-        self._field_card(tab, 1, "新名称", self.var_name, "看看效果",
+        self._field_card(body, 1, "新名称", self.var_name, "看看效果",
                          self._preview, self._preview)
-        for c in tab.grid_slaves(row=1):
-            c.grid_configure(padx=pad)
 
         self.lbl_target = tk.Label(
-            tab, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w",
+            body, bg=LAYER, fg=MUTED, font=(FONT, 9), anchor="w",
             text="填好新名称后点「看看效果」，会先告诉你它打算做什么。")
-        self.lbl_target.grid(row=2, column=0, sticky="ew", padx=pad,
+        self.lbl_target.grid(row=2, column=0, sticky="ew",
                              pady=(0, self.s(8)))
 
-        self.txt_detect = self._detect_card(tab, 3, 5)
-        self.txt_detect.master.grid_configure(padx=pad)
+        self.txt_detect = self._detect_card(body, 3, 5)
         self._set_detect_text("选一个项目目录，这里会显示检测结果。")
 
-        opts = uw.RoundedFrame(tab, fill=CARD, border=uw.BORDER, radius=9,
-                               outer=BG, k=self.k)
-        opts.grid(row=4, column=0, sticky="ew", padx=pad, pady=(0, self.s(10)))
+        opts = uw.RoundedFrame(body, fill=CARD, border=uw.STROKE, radius=8,
+                               outer=LAYER, k=self.k)
+        opts.grid(row=4, column=0, sticky="ew", pady=(0, self.s(10)))
         self.var_idea = tk.BooleanVar(value=True)
         self.var_venv = tk.BooleanVar(value=True)
         self.var_ide_sdk = tk.BooleanVar(value=True)
         self.var_scan = tk.BooleanVar(value=True)
-        row1 = tk.Frame(opts, bg=CARD)
+        row1 = uw.Flow(opts, bg=CARD, k=self.k, vgap=8)
         row1.pack(fill="x", padx=self.s(14), pady=(self.s(12), self.s(8)))
         for text, var, padl in (
             ("修复 .idea 配置", self.var_idea, 0),
@@ -368,60 +384,85 @@ class App(tk.Tk):
             ("同步 PyCharm 配置", self.var_ide_sdk, 20),
             ("扫描旧路径（只报告）", self.var_scan, 20),
         ):
-            uw.Toggle(row1, text, var, k=self.k, outer=CARD).pack(
-                side="left", padx=(self.s(padl), 0))
+            row1.add(uw.Toggle(row1, text, var, k=self.k, outer=CARD),
+                     padl=self.s(padl))
         row2 = tk.Frame(opts, bg=CARD)
         row2.pack(fill="x", padx=self.s(14), pady=(0, self.s(12)))
         tk.Label(row2, text="修复方式", bg=CARD, fg=uw.CARD_LABEL,
-                 font=(FONT, 9, "bold")).pack(side="left", padx=(0, self.s(10)))
+                 font=(FONT, 9)).pack(side="left", padx=(0, self.s(10)))
         self.var_mode = tk.StringVar(value=project.MODE_AUTO)
         self._mode_segmented(row2, self.var_mode, CARD).pack(
             side="left", fill="x", expand=True)
 
-        bot = tk.Frame(tab, bg=BG)
-        bot.grid(row=5, column=0, sticky="ew", padx=pad, pady=(0, self.s(4)))
-        self.btn_start = uw.PillButton(bot, "开始改名", command=self._start_rename,
-                                       kind="primary", k=self.k, outer=BG,
-                                       size=11, height=38, padx=26)
+        bot = tk.Frame(body, bg=LAYER)
+        bot.grid(row=5, column=0, sticky="ew", pady=(0, self.s(2)))
+        self.btn_start = uw.Button(bot, "开始改名", command=self._start_rename,
+                                   kind="accent", k=self.k, outer=LAYER,
+                                   size=11, height=36, padx=24)
         self.btn_start.pack(side="right")
         tk.Label(bot, text="改名前先关 PyCharm · 也可以把文件夹直接拖进窗口。",
-                 bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
+                 bg=LAYER, fg=MUTED, font=(FONT, 9)).pack(side="left")
 
-    def _build_batch_tab(self, tab: tk.Frame) -> None:
-        tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(2, weight=1)
-        pad = self.s(18)
+    # (列 id, 表头, 最小宽度, 富余宽度的分配权重)
+    _TREE_COLS = (("dir", "项目目录", 150, 16),
+                  ("cur", "当前名", 80, 3),
+                  ("new", "新名称（双击改）", 110, 4),
+                  ("st", "状态", 90, 3))
 
-        bar = tk.Frame(tab, bg=BG)
-        bar.grid(row=0, column=0, sticky="ew", padx=pad, pady=(0, self.s(8)))
+    def _fit_tree(self) -> None:
+        """列宽自己算：ttk 只会把富余宽度分给可拉伸的列，窗口变窄时不会收，
+        窄窗口下状态列会被直接裁掉。"""
+        avail = self.tree.winfo_width()
+        if avail < 50:
+            return
+        mins = [self.s(c[2]) for c in self._TREE_COLS]
+        if avail <= sum(mins):
+            widths = mins
+        else:
+            extra = avail - sum(mins)
+            wsum = sum(c[3] for c in self._TREE_COLS)
+            widths = [m + extra * c[3] // wsum
+                      for m, c in zip(mins, self._TREE_COLS)]
+        for (cid, *_rest), w in zip(self._TREE_COLS, widths):
+            self.tree.column(cid, width=w)
+
+    def _build_batch_tab(self, page: tk.Frame) -> None:
+        body = self._page_head(
+            page, "批量改名",
+            "给一批项目统一加前缀或换词；逐项执行，一项失败不影响其它项。")
+        body.grid_rowconfigure(2, weight=1)
+
+        bar = tk.Frame(body, bg=LAYER)
+        bar.grid(row=0, column=0, sticky="ew", pady=(0, self.s(10)))
         for text, cmd, padl in (
             ("添加项目…", self._batch_add_dir, 0),
             ("加整个文件夹…", self._batch_add_folder, 8),
             ("移除选中", self._batch_remove, 8),
             ("清空", self._batch_clear, 8),
         ):
-            uw.PillButton(bar, text, command=cmd, kind="ghost", k=self.k,
-                          outer=BG, size=9, height=30).pack(
+            uw.Button(bar, text, command=cmd, kind="normal", k=self.k,
+                      outer=LAYER, size=9, height=30).pack(
                 side="left", padx=(self.s(padl), 0))
-        self.lbl_bcount = tk.Label(bar, text="还没有项目", bg=BG, fg=MUTED,
+        self.lbl_bcount = tk.Label(bar, text="还没有项目", bg=LAYER, fg=MUTED,
                                    font=(FONT, 9))
         self.lbl_bcount.pack(side="right")
 
-        stats = tk.Frame(tab, bg=BG)
-        stats.grid(row=1, column=0, sticky="ew", padx=pad, pady=(0, self.s(8)))
+        stats = tk.Frame(body, bg=LAYER)
+        stats.grid(row=1, column=0, sticky="ew", pady=(0, self.s(10)))
         self._stats = stats
-        self._stats_gridkw = dict(row=1, column=0, sticky="ew", padx=pad,
-                                  pady=(0, self.s(8)))
+        self._stats_gridkw = dict(row=1, column=0, sticky="ew",
+                                  pady=(0, self.s(10)))
         for i in range(4):
             stats.grid_columnconfigure(i, weight=1, uniform="stat")
-        self.stat_total = uw.StatCard(stats, "项目总数", k=self.k, height=88,
-                                      unit="个", bar=uw.BLUE, outer=BG)
-        self.stat_ready = uw.StatCard(stats, "就绪可改", k=self.k, height=88,
-                                      unit="个", bar=uw.MINT, outer=BG)
-        self.stat_ok = uw.StatCard(stats, "已成功", k=self.k, height=88,
-                                   unit="个", bar=uw.GREEN, outer=BG)
-        self.stat_bad = uw.StatCard(stats, "有问题", k=self.k, height=88,
-                                    unit="个", bar=uw.PINK, outer=BG)
+        self.stat_total = uw.StatCard(
+            stats, "项目总数", k=self.k, height=92, unit="个",
+            bar=uw.mix(CARD, "#ffffff", 0.45), outer=LAYER)
+        self.stat_ready = uw.StatCard(stats, "就绪可改", k=self.k, height=92,
+                                      unit="个", bar=uw.ACCENT, outer=LAYER)
+        self.stat_ok = uw.StatCard(stats, "已成功", k=self.k, height=92,
+                                   unit="个", bar=uw.SUCCESS, outer=LAYER)
+        self.stat_bad = uw.StatCard(stats, "有问题", k=self.k, height=92,
+                                    unit="个", bar=uw.CRITICAL, outer=LAYER)
         for i, card in enumerate((self.stat_total, self.stat_ready,
                                   self.stat_ok, self.stat_bad)):
             card.grid(row=0, column=i, sticky="ew",
@@ -431,56 +472,55 @@ class App(tk.Tk):
         self.stat_ok.set(0, "本次会话累计")
         self.stat_bad.set(0, "失败或部分完成")
 
-        treecard = uw.RoundedFrame(tab, fill=INSET, border=uw.BORDER_DIM,
-                                   radius=9, outer=BG, k=self.k)
-        treecard.grid(row=2, column=0, sticky="nsew", padx=pad,
-                      pady=(0, self.s(8)))
+        treecard = uw.RoundedFrame(body, fill=CARD, border=uw.STROKE,
+                                   radius=8, outer=LAYER, k=self.k)
+        treecard.grid(row=2, column=0, sticky="nsew", pady=(0, self.s(10)))
         treecard.grid_columnconfigure(0, weight=1)
         treecard.grid_rowconfigure(0, weight=1)
         self.tree = ttk.Treeview(treecard, columns=("dir", "cur", "new", "st"),
                                  show="headings", style="Batch.Treeview",
                                  selectmode="extended", height=5)
-        for cid, text, width, anchor, stretch in (
-            ("dir", "项目目录", 300, "w", True),
-            ("cur", "当前名", 130, "w", False),
-            ("new", "新名称（双击这格改）", 180, "w", False),
-            ("st", "状态", 230, "w", True),
-        ):
-            self.tree.heading(cid, text=text, anchor=anchor)
-            self.tree.column(cid, width=self.s(width), anchor=anchor, stretch=stretch)
+        for cid, text, minw, _weight in self._TREE_COLS:
+            self.tree.heading(cid, text=text, anchor="w")
+            self.tree.column(cid, width=self.s(minw), minwidth=self.s(minw),
+                             anchor="w", stretch=False)
         self.tree.grid(row=0, column=0, sticky="nsew",
                        padx=(self.s(12), 0), pady=self.s(12))
-        sb = uw.VScroll(treecard, command=self.tree.yview, k=self.k, outer=INSET)
+        self.tree.bind("<Configure>", lambda _e: self._fit_tree())
+        sb = uw.VScroll(treecard, command=self.tree.yview, k=self.k, outer=CARD)
         self.tree.configure(yscrollcommand=sb.set)
         sb.grid(row=0, column=1, sticky="ns", pady=self.s(12),
-                padx=(self.s(6), self.s(12)))
+                padx=(self.s(4), self.s(8)))
         self.tree.bind("<MouseWheel>",
                        lambda e: self.tree.yview_scroll(-1 if e.delta > 0 else 1, "units"))
 
         self.tree.tag_configure("todo", foreground=MUTED)
-        self.tree.tag_configure("bad", foreground=uw.RED)
-        self.tree.tag_configure("ok", foreground=OK_COLOR)
-        self.tree.tag_configure("warn", foreground=WARN_COLOR)
+        self.tree.tag_configure("bad", foreground=uw.CRITICAL)
+        self.tree.tag_configure("ok", foreground=uw.SUCCESS)
+        self.tree.tag_configure("warn", foreground=uw.CAUTION)
         self.tree.bind("<Double-1>", self._batch_edit_cell)
         self.tree.bind("<Delete>", lambda _e: self._batch_remove())
 
-        rules = uw.RoundedFrame(tab, fill=CARD, border=uw.BORDER, radius=9,
-                                outer=BG, k=self.k)
-        rules.grid(row=3, column=0, sticky="ew", padx=pad, pady=(0, self.s(8)))
-        inner = tk.Frame(rules, bg=CARD)
+        rules = uw.RoundedFrame(body, fill=CARD, border=uw.STROKE, radius=8,
+                                outer=LAYER, k=self.k)
+        rules.grid(row=3, column=0, sticky="ew", pady=(0, self.s(10)))
+        inner = uw.Flow(rules, bg=CARD, k=self.k, vgap=8)
         inner.pack(fill="x", padx=self.s(14), pady=self.s(10))
-        tk.Label(inner, text="命名规则", bg=CARD, fg=uw.CARD_LABEL,
-                 font=(FONT, 9, "bold")).pack(side="left")
+        inner.add(tk.Label(inner, text="命名规则", bg=CARD, fg=uw.CARD_LABEL,
+                           font=(FONT, 9)))
 
         def rule_entry(var: tk.StringVar, label: str, width: int = 6):
-            tk.Label(inner, text=label, bg=CARD, fg=MUTED,
-                     font=(FONT, 9)).pack(side="left", padx=(self.s(10), self.s(4)))
-            wrap = uw.RoundedFrame(inner, fill=INSET, border=uw.BORDER_DIM,
-                                   radius=7, outer=CARD, k=self.k)
-            wrap.pack(side="left")
-            tk.Entry(wrap, textvariable=var, width=width, bg=INSET, fg=uw.INK,
-                     insertbackground=uw.INK, relief="flat", font=(FONT, 9),
-                     highlightthickness=0).pack(padx=self.s(8), pady=self.s(4))
+            inner.add(tk.Label(inner, text=label, bg=CARD, fg=MUTED,
+                               font=(FONT, 9)), padl=self.s(10), padr=self.s(4))
+            wrap = uw.RoundedFrame(inner, fill=CTL, border=uw.STROKE_DIM,
+                                   radius=uw.R_CTL, outer=CARD, k=self.k)
+            inner.add(wrap)
+            ent = tk.Entry(wrap, textvariable=var, width=width, bg=CTL,
+                           fg=uw.INK, insertbackground=uw.INK, relief="flat",
+                           font=(FONT, 9), highlightthickness=0)
+            ent.pack(padx=self.s(8), pady=self.s(4))
+            ent.bind("<FocusIn>", lambda _e: wrap.set_border(uw.ACCENT))
+            ent.bind("<FocusOut>", lambda _e: wrap.set_border(uw.STROKE_DIM))
 
         self.var_b_prefix = tk.StringVar()
         self.var_b_suffix = tk.StringVar()
@@ -491,15 +531,17 @@ class App(tk.Tk):
         rule_entry(self.var_b_find, "把")
         rule_entry(self.var_b_replace, "换成")
 
-        uw.PillButton(inner, "应用到全部", command=lambda: self._batch_apply_rule(True),
-                      kind="ghost", k=self.k, outer=CARD, size=9,
-                      height=28).pack(side="left", padx=(self.s(12), 0))
-        uw.PillButton(inner, "只应用选中", command=lambda: self._batch_apply_rule(False),
-                      kind="ghost", k=self.k, outer=CARD, size=9,
-                      height=28).pack(side="left", padx=(self.s(6), 0))
+        inner.add(uw.Button(inner, "应用到全部",
+                            command=lambda: self._batch_apply_rule(True),
+                            kind="normal", k=self.k, outer=CARD, size=9,
+                            height=28), padl=self.s(12))
+        inner.add(uw.Button(inner, "只应用选中",
+                            command=lambda: self._batch_apply_rule(False),
+                            kind="normal", k=self.k, outer=CARD, size=9,
+                            height=28), padl=self.s(6))
 
-        optrow = tk.Frame(tab, bg=BG)
-        optrow.grid(row=4, column=0, sticky="ew", padx=pad, pady=(0, self.s(6)))
+        optrow = uw.Flow(body, bg=LAYER, k=self.k, vgap=8)
+        optrow.grid(row=4, column=0, sticky="ew", pady=(0, self.s(8)))
         self.var_b_idea = tk.BooleanVar(value=True)
         self.var_b_venv = tk.BooleanVar(value=True)
         self.var_b_scan = tk.BooleanVar(value=False)
@@ -510,83 +552,82 @@ class App(tk.Tk):
             ("顺手扫旧路径（慢，只报告）", self.var_b_scan, 20),
             ("某一项失败就停下", self.var_b_stop, 20),
         ):
-            uw.Toggle(optrow, text, var, k=self.k, outer=BG).pack(
-                side="left", padx=(self.s(padl), 0))
+            optrow.add(uw.Toggle(optrow, text, var, k=self.k, outer=LAYER),
+                       padl=self.s(padl))
 
-        modrow = tk.Frame(tab, bg=BG)
-        modrow.grid(row=5, column=0, sticky="ew", padx=pad, pady=(0, self.s(8)))
-        tk.Label(modrow, text="修复方式", bg=BG, fg=uw.CARD_LABEL,
-                 font=(FONT, 9, "bold")).pack(side="left", padx=(0, self.s(10)))
+        modrow = tk.Frame(body, bg=LAYER)
+        modrow.grid(row=5, column=0, sticky="ew", pady=(0, self.s(10)))
+        tk.Label(modrow, text="修复方式", bg=LAYER, fg=uw.CARD_LABEL,
+                 font=(FONT, 9)).pack(side="left", padx=(0, self.s(10)))
         self.var_b_mode = tk.StringVar(value=project.MODE_AUTO)
-        self._mode_segmented(modrow, self.var_b_mode, BG).pack(
+        self._mode_segmented(modrow, self.var_b_mode, LAYER).pack(
             side="left", fill="x", expand=True)
 
-        bot = tk.Frame(tab, bg=BG)
-        bot.grid(row=6, column=0, sticky="ew", padx=pad, pady=(0, self.s(4)))
-        self.btn_batch = uw.PillButton(bot, "开始批量改名", command=self._start_batch,
-                                       kind="primary", k=self.k, outer=BG,
-                                       size=11, height=38, padx=26)
+        bot = tk.Frame(body, bg=LAYER)
+        bot.grid(row=6, column=0, sticky="ew", pady=(0, self.s(2)))
+        self.btn_batch = uw.Button(bot, "开始批量改名", command=self._start_batch,
+                                   kind="accent", k=self.k, outer=LAYER,
+                                   size=11, height=36, padx=24)
         self.btn_batch.pack(side="right")
         self.lbl_bhint = tk.Label(
-            bot, bg=BG, fg=MUTED, font=(FONT, 9),
+            bot, bg=LAYER, fg=MUTED, font=(FONT, 9),
             text="规则基于原目录名计算，连点两次不会叠加 · 也可直接拖入项目或文件夹。")
         self.lbl_bhint.pack(side="left")
 
-    def _build_repair_tab(self, tab: tk.Frame) -> None:
-        tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(2, weight=1)
-        pad = self.s(18)
+    def _build_repair_tab(self, page: tk.Frame) -> None:
+        body = self._page_head(
+            page, "救回已经改坏的项目",
+            "给那些已经改过名、pip 报「Fatal error in launcher」的项目用。")
+        body.grid_rowconfigure(2, weight=1)
 
         self.var_path2 = tk.StringVar()
-        self._field_card(tab, 0, "项目目录", self.var_path2, "浏览…",
+        self._field_card(body, 0, "项目目录", self.var_path2, "浏览…",
                          lambda: self._browse(self.var_path2, self._detect_repair),
                          self._detect_repair, self._detect_repair)
-        for c in tab.grid_slaves(row=0):
-            c.grid_configure(padx=pad)
 
-        tk.Label(tab, bg=BG, fg=MUTED, font=(FONT, 9), justify="left", anchor="w",
-                 text="给那些已经改过名、pip 命令报「Fatal error in launcher」的项目用。\n"
-                      "工具会从 exe 里反推出它记住的旧路径，改回当前路径，不重装任何包。"
-                 ).grid(row=1, column=0, sticky="ew", padx=pad, pady=(0, self.s(8)))
+        tk.Label(body, bg=LAYER, fg=MUTED, font=(FONT, 9), justify="left",
+                 anchor="w",
+                 text="工具会从 exe 里反推出它记住的旧路径，改回当前路径，不重装任何包。\n"
+                      "旧路径不用你告诉它；PyCharm 全局配置里指向旧路径的条目也会一并同步。"
+                 ).grid(row=1, column=0, sticky="ew", pady=(0, self.s(8)))
 
-        self.txt_detect2 = self._detect_card(tab, 2, 8)
-        self.txt_detect2.master.grid_configure(padx=pad)
+        self.txt_detect2 = self._detect_card(body, 2, 8)
 
-        bot = tk.Frame(tab, bg=BG)
-        bot.grid(row=3, column=0, sticky="ew", padx=pad, pady=(0, self.s(4)))
-        self.btn_repair = uw.PillButton(bot, "开始修复", command=self._start_repair,
-                                        kind="primary", k=self.k, outer=BG,
-                                        size=11, height=38, padx=26)
+        bot = tk.Frame(body, bg=LAYER)
+        bot.grid(row=3, column=0, sticky="ew", pady=(0, self.s(2)))
+        self.btn_repair = uw.Button(bot, "开始修复", command=self._start_repair,
+                                    kind="accent", k=self.k, outer=LAYER,
+                                    size=11, height=36, padx=24)
         self.btn_repair.pack(side="right")
         tk.Label(bot, text="只修虚拟环境，不动目录名 · 也可以把文件夹拖进来。",
-                 bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
+                 bg=LAYER, fg=MUTED, font=(FONT, 9)).pack(side="left")
 
-    def _build_log(self) -> tk.Frame:
-        wrap = uw.RoundedFrame(self, fill=INSET, border=uw.BORDER_DIM,
-                               radius=9, outer=BG, k=self.k)
+    def _build_log(self, parent: tk.Widget) -> tk.Frame:
+        wrap = uw.RoundedFrame(parent, fill=CARD, border=uw.STROKE, radius=8,
+                               outer=LAYER, k=self.k)
         wrap.grid_columnconfigure(0, weight=1)
         wrap.grid_rowconfigure(1, weight=1)
 
-        head = tk.Frame(wrap, bg=INSET)
+        head = tk.Frame(wrap, bg=CARD)
         head.grid(row=0, column=0, columnspan=2, sticky="ew",
-                  padx=self.s(14), pady=(self.s(8), 0))
-        tk.Label(head, text="执行记录", bg=INSET, fg=uw.CARD_LABEL,
-                 font=(FONT, 9, "bold")).pack(side="left")
-        uw.PillButton(head, "清空", command=self._clear_log, kind="ghost",
-                      k=self.k, outer=INSET, size=9, height=24,
-                      padx=12).pack(side="right")
+                  padx=self.s(14), pady=(self.s(10), 0))
+        tk.Label(head, text="执行记录", bg=CARD, fg=uw.CARD_LABEL,
+                 font=(FONT, 9)).pack(side="left")
+        uw.Button(head, "清空", command=self._clear_log, kind="normal",
+                  k=self.k, outer=CARD, size=9, height=24,
+                  padx=12).pack(side="right")
 
-        self.log = tk.Text(wrap, height=4, bg=INSET, fg=uw.MAIN_INSET, relief="flat",
-                           font=("Consolas", 9), wrap="word",
+        self.log = tk.Text(wrap, height=4, bg=CARD, fg=uw.MAIN_CARD, relief="flat",
+                           font=(MONO_FONT, 9), wrap="word",
                            padx=self.s(14), pady=self.s(8),
-                           insertbackground=uw.MAIN_INSET, highlightthickness=0,
-                           selectbackground=uw.mix(uw.BG, "#ffffff", 0.20))
+                           insertbackground=uw.MAIN_CARD, highlightthickness=0,
+                           selectbackground=uw.mix(CARD, "#ffffff", 0.16))
         self.log.grid(row=1, column=0, sticky="nsew",
                       padx=(self.s(12), 0), pady=(self.s(4), self.s(12)))
-        sb = uw.VScroll(wrap, command=self.log.yview, k=self.k, outer=INSET)
+        sb = uw.VScroll(wrap, command=self.log.yview, k=self.k, outer=CARD)
         self.log.configure(yscrollcommand=sb.set)
         sb.grid(row=1, column=1, sticky="ns", pady=(self.s(4), self.s(12)),
-                padx=(self.s(6), self.s(12)))
+                padx=(self.s(4), self.s(8)))
         return wrap
 
     # ------------------------------------------------------------------ 动作
@@ -830,7 +871,7 @@ class App(tk.Tk):
         if "⚠" in text or "出错" in text:
             self._set_status("需注意", uw.AMBER)
         else:
-            self._set_status("待机", uw.INK)
+            self._set_status("待机", uw.FAINT)
 
     def _set_detect_text(self, text: str) -> None:
         self.txt_detect.configure(state="normal")
@@ -1017,9 +1058,9 @@ class App(tk.Tk):
         x, y, w, h = bbox
 
         idx = int(iid[1:])
-        entry = tk.Entry(self.tree, font=(FONT, 9), bg=INSET, fg=uw.INK,
+        entry = tk.Entry(self.tree, font=(FONT, 9), bg=CTL, fg=uw.INK,
                          insertbackground=uw.INK, relief="flat",
-                         highlightthickness=1, highlightbackground=uw.BORDER)
+                         highlightthickness=1, highlightbackground=uw.ACCENT)
         entry.place(x=x, y=y, width=w, height=h)
         entry.insert(0, self.batch_items[idx].new_name)
         entry.select_range(0, "end")

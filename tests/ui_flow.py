@@ -69,9 +69,19 @@ def click(w, dx=None, dy=None):
     w.event_generate("<ButtonRelease-1>", x=x, y=y)
 
 
-def pill(text):
+def button(text):
     return next(w for w in walk(app)
-                if isinstance(w, uw.PillButton) and w._text == text)
+                if isinstance(w, uw.Button) and w._text == text)
+
+
+def nav_click(idx):
+    """点左侧导航的第 idx 项（项高 + 间距由 NavView 自己算）。"""
+    nb = app.nb
+    nb.update_idletasks()
+    y = idx * (nb._ih + nb._gap) + nb._ih // 2
+    x = nb.winfo_width() // 2
+    nb.event_generate("<Button-1>", x=x, y=y)
+    nb.event_generate("<ButtonRelease-1>", x=x, y=y)
 
 
 def toggle(var):
@@ -136,9 +146,7 @@ def a3():
 
 # ---------------------------------------------------------------- B 批量改名
 def b1():
-    w = app.nb.winfo_width()
-    app.nb.event_generate("<Button-1>", x=int(w * 1.5 / 3), y=app.nb.winfo_height() // 2)
-    app.nb.event_generate("<ButtonRelease-1>", x=int(w * 1.5 / 3), y=app.nb.winfo_height() // 2)
+    nav_click(1)
     wait(lambda: app.var_tab.get() == "1", "tab switch B")
     cur = [ROOT / "爬虫工具Pro"] + labs[1:]
     app._batch_add_paths(cur)
@@ -149,7 +157,7 @@ def b1():
 def b2():
     check("B 列表 8 行", len(app.batch_items) == 8)
     app.var_b_prefix.set("fx_")
-    click(pill("应用到全部"))
+    click(button("应用到全部"))
     wait(lambda: all(i.new_name.startswith("fx_") for i in app.batch_items), "rule apply")
     iid = app.tree.get_children()[0]
     x, y, bw, bh = app.tree.bbox(iid, "#3")
@@ -208,9 +216,7 @@ def b4():
 
 # ---------------------------------------------------------------- C 只修虚拟环境
 def c1():
-    w = app.nb.winfo_width()
-    app.nb.event_generate("<Button-1>", x=int(w * 2.5 / 3), y=app.nb.winfo_height() // 2)
-    app.nb.event_generate("<ButtonRelease-1>", x=int(w * 2.5 / 3), y=app.nb.winfo_height() // 2)
+    nav_click(2)
     wait(lambda: app.var_tab.get() == "2", "tab switch C")
     proj = ROOT / "fx_数据分析"
     check("C 改名后 pip 启动器坏", not pip_ok(proj))

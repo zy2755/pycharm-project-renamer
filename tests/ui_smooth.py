@@ -33,23 +33,23 @@ def check(label, cond):
         fails.append(label)
 
 
-# 记录每一次补间 step 的真实时间戳
+# 只记录「切页」这一个补间的真实时间戳（导航指示条另有自己的补间，混进来会失真）
 gaps = []
 _last = [None]
-_orig_run = uw._Tween.run
+_orig_run = app._page_tween.run
 
 
-def _run(self, frm, to, dur, step):
+def _run(frm, to, dur, step):
     def rec(v):
         now = time.perf_counter()
         if _last[0] is not None:
             gaps.append((now - _last[0]) * 1000)
         _last[0] = now
         step(v)
-    _orig_run(self, frm, to, dur, rec)
+    _orig_run(frm, to, dur, rec)
 
 
-uw._Tween.run = _run
+app._page_tween.run = _run
 
 
 def walk(w):
@@ -65,7 +65,7 @@ def switch(idx):
     seen = []
 
     def sample():
-        seen.append(app._inners[idx].winfo_x())
+        seen.append(app._inners[idx].winfo_y())
         if len(seen) < 40:
             app.after(8, sample)
     app.after(8, sample)
@@ -79,8 +79,8 @@ def switch(idx):
             app.after(20, tick)
     app.after(20, tick)
     app.wait_variable(done)
-    moved = any(x != 0 for x in seen)
-    settled = app._inners[idx].winfo_x() == 0
+    moved = any(y != 0 for y in seen)
+    settled = app._inners[idx].winfo_y() == 0
     n = len(gaps)
     mx = max(gaps) if gaps else 999
     med = sorted(gaps)[n // 2] if gaps else 999
@@ -113,14 +113,36 @@ from PIL import Image  # noqa: E402
 im = Image.open(shot).convert("RGB")
 px = im.load()
 W, H = im.size
-# 按绿色轨道定位第一个开关，避免 DWM 边框造成的坐标偏移
+# 按开关控件自己的位置圈一块，再在里面找强调色轨道
+# （截图含标题栏，纵向留足余量；强调色是 #60cdff）
+tg = next(w for w in walk(app)
+          if isinstance(w, uw.Toggle) and w._var is app.var_idea)
+app.update_idletasks()
+dx = tg.winfo_rootx() - app.winfo_rootx()
+dy = tg.winfo_rooty() - app.winfo_rooty()
+sx0, sx1 = max(0, dx - 20), min(W, dx + max(tg.winfo_width(), 1) + 20)
+sy0, sy1 = max(0, dy - 20), min(H, dy + max(tg.winfo_height(), 1) + 80)
+print(f"toggle at dx={dx} dy={dy} w={tg.winfo_width()} h={tg.winfo_height()} "
+      f"scan=({sx0},{sy0})-({sx1},{sy1})")
 cols = {}
-for y in range(H):
-    for x in range(W):
+for y in range(sy0, sy1):
+    run = []
+    for x in range(sx0, sx1 + 1):
         r, g, b = px[x, y]
-        if g > 170 and r < 120 and 110 < b < 200 and g - r > 80:
-            cols.setdefault(x, []).append(y)
+        if x < sx1 and g > 170 and r < 140 and b > 200:
+            run.append(x)
+            continue
+        # 只认连续 ≥8 像素的横条：文字是 ClearType 亚像素渲染，
+        # 单个偏蓝的像素会被误判成强调色
+        if len(run) >= 8:
+            for xx in run:
+                cols.setdefault(xx, []).append(y)
+        run = []
 xs = sorted(cols)
+check("找到开关轨道", bool(xs))
+if not xs:
+    print("FAILS:", fails or "none")
+    sys.exit(1)
 first = [xs[0]]
 for x in xs[1:]:
     if x - first[-1] <= 2:

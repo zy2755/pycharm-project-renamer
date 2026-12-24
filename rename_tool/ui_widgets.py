@@ -1,10 +1,10 @@
-"""Fluent Acrylic 深色控件库（tkinter 落地版，参照 Mechrevo_Widget / fluent-acrylic-ui）。
+"""Win11 原生云母（Mica）风格控件库（tkinter 落地，零第三方依赖）。
 
-令牌对齐 references/tokens.css：
-- 玻璃层次 = 白色 alpha 阶梯预合成到面板基色（tkinter 无 backdrop-filter，走降级条款）；
-- 文字 = 冷白 alpha 阶梯预合成，不用纯灰；
-- 小圆角语言：面板 8 / 卡片 9 / 控件 7 / 条 1.5；
-- 实时数字等宽（Consolas）防抖；分段选中态 = 滑动色块；动效 140ms CubicEase。
+tkinter 画不出真云母（没有 backdrop 模糊），所以走降级条款：
+- 底色取 WinUI 深色云母的近似冷灰，所有层次只用「白 alpha 阶梯」预合成；
+- 圆角语言对齐 WinUI：容器 8 / 控件 4 / 开关全圆 / 进度条 2；
+- 语义色一色一义：蓝 = 进行或信息，绿 = 成功，黄 = 提醒，红 = 出错；
+- 抗锯齿引擎（aa_photo）保证圆角、旋钮、滑块没有锯齿。
 """
 
 from __future__ import annotations
@@ -14,19 +14,26 @@ import time
 import tkinter as tk
 import tkinter.font as tkfont
 
-FONT = "Microsoft YaHei UI"
-NUM_FONT = "Consolas"
+# 首选字体族；实际用哪个由 font() 按机器上装了什么挑。
+# 半粗体只走带原生中文字形的族：GDI 在本进程里会把 Segoe 的半粗体中文
+# 回落到宋体（衬线），只有自带 CJK 字形的族才稳。
+_UI_FAMS = ("Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI")
+_SEMI_FAMS = ("Microsoft YaHei UI", "Segoe UI Variable Text", "Segoe UI")
+_MONO_FAMS = ("Cascadia Mono", "Consolas")
+_ICON_FAMS = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
+_FAM_CACHE: dict[str, str] = {}
 
-# 面板基色：参考项目的中青绿；所有层次由它 + 白/黑 alpha 预合成
-BASE = "#0f4c5c"
+# ------------------------------------------------------------------ 令牌
+BASE = "#1b1e23"                      # 云母底（深色近似）
 BG = BASE
-CARD = None            # 下面按阶梯填
-CARD_HI = None
-INSET = None
-BORDER = None
-BORDER_DIM = None
+LAYER = None                           # 下面按白 alpha 阶梯算
+CARD = None
+CTL = None
+STROKE = None
+STROKE_DIM = None
 TRACK = None
 CHIP = None
+INSET = None
 
 
 def mix(a: str, b: str, t: float) -> str:
@@ -36,42 +43,74 @@ def mix(a: str, b: str, t: float) -> str:
     return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(pa, pb))
 
 
-CARD = mix(BG, "#ffffff", 0.06)        # --w06 卡片底
-CARD_HI = mix(BG, "#ffffff", 0.10)     # --w10 卡片渐变顶
-INSET = mix(BG, "#000000", 0.18)       # --scrim 暗罩井（输入/日志/表格）
-BORDER = mix(BG, "#ffffff", 0.12)      # --w12 描边
-BORDER_DIM = mix(BG, "#ffffff", 0.10)  # --w10 弱描边
-TRACK = mix(BG, "#ffffff", 0.12)       # --w12 分段轨道
-CHIP = mix(BG, "#ffffff", 0.08)        # --w08 chip / ghost 按钮
+LAYER = mix(BASE, "#ffffff", 0.035)     # 内容层（导航右侧那一大片）
+CARD = mix(LAYER, "#ffffff", 0.05)      # 卡片
+CTL = mix(CARD, "#ffffff", 0.05)        # 控件底（输入框 / 按钮 / 分段轨道）
+CTL_HOVER = mix(CARD, "#ffffff", 0.085)
+CTL_PRESS = mix(CARD, "#ffffff", 0.03)
+STROKE = mix(CARD, "#ffffff", 0.09)     # 1px 描边
+STROKE_DIM = mix(CARD, "#ffffff", 0.06)
+TRACK = CTL
+CHIP = CTL
+INSET = CTL                             # 旧名兼容：输入 / 日志 / 表格底
 
-INK = mix(CARD, "#ffffff", 0.95)       # --t-hi
-MAIN_CARD = mix(CARD, "#e2e8f0", 0.90)   # --t-main（卡片上）
-MAIN_INSET = mix(INSET, "#e2e8f0", 0.90)  # --t-main（井上）
-MUTED = mix(BG, "#cbd5e1", 0.55)       # --t-sub（页面底上）
-CARD_LABEL = mix(CARD, "#cbd5e1", 0.50)  # --t-label
-CARD_SUB = mix(CARD, "#cbd5e1", 0.55)    # --t-sub
-FAINT = mix(BG, "#cbd5e1", 0.45)       # --t-faint
+INK = mix(BASE, "#ffffff", 0.96)        # 主文字
+MAIN_CARD = mix(CARD, "#ffffff", 0.88)
+MAIN_INSET = mix(CTL, "#ffffff", 0.88)
+MUTED = mix(LAYER, "#ffffff", 0.60)     # 次要文字
+CARD_LABEL = mix(CARD, "#ffffff", 0.62)
+CARD_SUB = mix(CARD, "#ffffff", 0.55)
+FAINT = mix(LAYER, "#ffffff", 0.40)     # 提示文字
 
-# 语义色：一色一义（成功/信息/强调/高能/警告/危险/常温/风扇/电池/未连接）
-GREEN = "#34d399"
-BLUE = "#60a5fa"
-PURPLE = "#a78bfa"
-PINK = "#f472b6"
-AMBER = "#fbbf24"
-RED = "#f87171"
-MINT = "#5eead4"
-FAN = "#93c5fd"
-BATT = "#86efac"
-IDLE = "#94a3b8"
+ACCENT = "#60cdff"                      # Windows 强调色（深色主题）
+ACCENT_HOVER = "#7ad6ff"
+ACCENT_PRESS = "#4cc2ff"
+ON_ACCENT = "#07131a"                   # 强调色上的文字
+SUCCESS = "#6ccb5f"
+CAUTION = "#fce100"
+CRITICAL = "#ff99a4"
 
-DARK_ON_BRIGHT = "#11141a"
+GREEN = SUCCESS
+BLUE = ACCENT
+PURPLE = ACCENT
+MINT = ACCENT
+AMBER = CAUTION
+RED = CRITICAL
+PINK = CRITICAL
+DARK_ON_BRIGHT = ON_ACCENT
 
 R_PANEL = 8
-R_CARD = 9
-R_CTL = 7
-R_CHIP = 8
-R_BAR = 1.5
+R_CARD = 8
+R_CTL = 4
+R_CHIP = 4
+R_BAR = 2
 DUR = 140
+
+
+def font(master, size: int, *, semi: bool = False, mono: bool = False,
+         icon: bool = False) -> tuple:
+    """挑一个机器上真有的字体族。"""
+    if icon:
+        cands, key = _ICON_FAMS, "icon"
+    elif mono:
+        cands, key = _MONO_FAMS, "mono"
+    elif semi:
+        cands, key = _SEMI_FAMS, "semi"
+    else:
+        cands, key = _UI_FAMS, "ui"
+    if key not in _FAM_CACHE:
+        try:
+            root = master._root()
+        except Exception:      # noqa: BLE001
+            root = master
+        try:
+            have = set(tkfont.families(root))
+        except Exception:      # noqa: BLE001
+            have = set()
+        _FAM_CACHE[key] = next((c for c in cands if c in have), cands[-1])
+    if semi:
+        return (_FAM_CACHE[key], size, "bold")
+    return (_FAM_CACHE[key], size)
 
 
 def ease_out(t: float) -> float:
@@ -91,7 +130,7 @@ def hires_timer(on: bool) -> None:
 
 # ---------------------------------------------------------------- 抗锯齿引擎
 # Tk canvas 的 arc/oval 原生无抗锯齿，高对比曲线（开关旋钮、滑块）毛刺明显。
-# 这里按像素解析覆盖率生成带 alpha 的 photo：内部整段 put、边缘逐像素合成，
+# 这里按像素解析覆盖率生成 photo：内部整段 put、边缘逐像素合成，
 # 每行只有 O(1) 次 put 调用，补间每帧重绘也够快。
 
 def _rgb(c: str):
@@ -146,16 +185,6 @@ def _rr_span_at(x0, y0, x1, y1, r, yc):
     return (x0 + r - dx, x1 - r + dx)
 
 
-def _rr_col_at(x0, y0, x1, y1, r, xc):
-    if xc <= x0 or xc >= x1:
-        return None
-    if x0 + r <= xc <= x1 - r:
-        return (y0, y1)
-    dx = (x0 + r - xc) if xc < x0 + r else (xc - (x1 - r))
-    dy = math.sqrt(max(0.0, r * r - dx * dx))
-    return (y0 + r - dy, y1 - r + dy)
-
-
 def _cir_span_at(cx, cy, rad, yc):
     dy = yc - cy
     if abs(dy) >= rad:
@@ -180,8 +209,8 @@ def _coverage(sat, xe, y):
 
 
 def _span_pair(sat, a, b):
-    """像素上下（或左右）边界的连续区间；形状边界正好压在整数坐标上时
-    取内侧极限，避免整行/整列被误判为空。"""
+    """像素上下边界的连续区间；形状边界正好压在整数坐标上时
+    取内侧极限，避免整行被误判为空。"""
     sa = sat(a)
     if sa is None:
         sa = sat(a + 1e-7)
@@ -192,10 +221,9 @@ def _span_pair(sat, a, b):
 
 
 def aa_photo(master, w, h, layers):
-    """layers = [(span_at, color_or_fn, col_at_or_None), ...] 自底向上叠。
+    """layers = [(span_at, color), ...] 自底向上叠。
     span_at(yc)->(xl,xr)|None 描述连续行区间；内部整段 put，
-    边缘像素按 2D 覆盖率与「下层固色」解析合成（上下左右都抗锯齿）。
-    color 为 fn(x) 时是横向渐变，配 col_at 整列 put。"""
+    边缘像素按 2D 覆盖率与「下层固色」解析合成（上下左右都抗锯齿）。"""
     img = tk.PhotoImage(master=master, width=w, height=h)
     # Tk 8.6 的 PhotoImage 不认 #rrggbbaa：边缘像素只能直接和画布底色混好
     alpha_ok = _supports_alpha(master)
@@ -213,8 +241,7 @@ def aa_photo(master, w, h, layers):
             except Exception:  # noqa: BLE001
                 backdrop = "#000000"
     prev = None
-    for sat, color, cat in layers:
-        fn = color if callable(color) else None
+    for sat, color in layers:
         for y in range(h):
             sa, sb = _span_pair(sat, y, y + 1)
             if sa is None and sb is None:
@@ -227,7 +254,7 @@ def aa_photo(master, w, h, layers):
                 continue
             ia = max(0, math.ceil(max(sa[0], sb[0]) - 1e-9))
             ib = min(w, math.floor(min(sa[1], sb[1]) + 1e-9))
-            if fn is None and ib > ia:
+            if ib > ia:
                 img.put(color, to=(ia, y, ib, y + 1))
             for xe in range(int(math.floor(lo)), int(math.ceil(hi))):
                 if ia <= xe < ib:
@@ -237,63 +264,41 @@ def aa_photo(master, w, h, layers):
                     continue
                 if cov >= 1:
                     # 子像素全在内但角点在外：按实心补，否则留 1px 洞
-                    img.put(fn(xe) if fn else color,
-                            to=(xe, y, xe + 1, y + 1))
+                    img.put(color, to=(xe, y, xe + 1, y + 1))
                     continue
-                base = fn(xe) if fn else color
                 under = None
                 if prev is not None:
                     psat, pc = prev
                     pa, pb = _span_pair(psat, y, y + 1)
                     if (pa and pb and pa[0] <= xe and xe + 1 <= pa[1]
                             and pb[0] <= xe and xe + 1 <= pb[1]):
-                        under = pc(xe) if callable(pc) else pc
+                        under = pc
                 if under is None and not alpha_ok:
                     under = backdrop
                 if under is not None:
-                    img.put(_blend(base, under, cov),
-                            to=(xe, y, xe + 1, y + 1))
+                    img.put(_blend(color, under, cov), to=(xe, y, xe + 1, y + 1))
                 else:
-                    img.put(_rgba(base, cov), to=(xe, y, xe + 1, y + 1))
-        if fn is not None and cat is not None:
-            for x in range(w):
-                ca, cb = _span_pair(cat, x, x + 1)
-                if ca is None or cb is None:
-                    continue
-                ya = max(0, math.ceil(max(ca[0], cb[0]) - 1e-9))
-                yb = min(h, math.floor(min(ca[1], cb[1]) + 1e-9))
-                if yb > ya:
-                    img.put(fn(x), to=(x, ya, x + 1, yb))
+                    img.put(_rgba(color, cov), to=(xe, y, xe + 1, y + 1))
         prev = (sat, color)
     return img
 
 
-def rr_layer(w, h, x0, y0, x1, y1, r, color, gradient=False):
+def rr_layer(w, h, x0, y0, x1, y1, r, color):
     r = max(0.0, min(r, (x1 - x0) / 2, (y1 - y0) / 2))
-    sat = lambda yc: _rr_span_at(x0, y0, x1, y1, r, yc)
-    cat = (lambda xc: _rr_col_at(x0, y0, x1, y1, r, xc)) if gradient else None
-    return (sat, color, cat)
+    return (lambda yc: _rr_span_at(x0, y0, x1, y1, r, yc), color)
 
 
 def circle_layer(w, h, cx, cy, rad, color):
-    return (lambda yc: _cir_span_at(cx, cy, rad, yc), color, None)
+    return (lambda yc: _cir_span_at(cx, cy, rad, yc), color)
 
 
 def rect_layer(w, h, color):
     """整幅固色底：给运动件提供正确的边缘合成底色（不依赖 Tk 的 alpha 混合）。"""
-    return (lambda yc: (0.0, float(w)) if 0 <= yc <= h else None, color, None)
-
-
-def _stops_color(stops: list[str], t: float) -> str:
-    if len(stops) == 1:
-        return stops[0]
-    pos = t * (len(stops) - 1)
-    i = min(int(pos), len(stops) - 2)
-    return mix(stops[i], stops[i + 1], pos - i)
+    return (lambda yc: (0.0, float(w)) if 0 <= yc <= h else None, color)
 
 
 class _Tween:
-    """140ms 档 CubicEase 补间；新动画取消旧动画，控件销毁后自动停。"""
+    """CubicEase 补间；新动画取消旧动画，控件销毁后自动停。"""
 
     def __init__(self, widget):
         self.w = widget
@@ -328,90 +333,249 @@ class _Tween:
         self.id = self.w.after(16, tick)
 
 
-class RoundedFrame(tk.Frame):
-    """圆角卡片：矩形 Frame + 四角抗锯齿四分之一圆 photo（含 1px 描边环）。"""
+# ------------------------------------------------------------------ 容器
 
-    def __init__(self, parent, *, fill=CARD, border=BORDER, radius=R_CARD,
-                 outer=None, k=1.0, **kw):
+class RoundedFrame(tk.Frame):
+    """圆角卡片：矩形 Frame + 抗锯齿圆角 photo（含 1px 描边环）。
+    corners 可以只留某几个角（内容层只圆左上角）。"""
+
+    _SPECS = {
+        "nw": (dict(x=0, y=0), "nw"),
+        "ne": (dict(relx=1.0, x=0, y=0, anchor="ne"), "ne"),
+        "sw": (dict(x=0, rely=1.0, y=0, anchor="sw"), "sw"),
+        "se": (dict(relx=1.0, rely=1.0, x=0, y=0, anchor="se"), "se"),
+    }
+    _CENTERS = {"nw": (1, 1), "ne": (0, 1), "sw": (1, 0), "se": (0, 0)}
+
+    def __init__(self, parent, *, fill=CARD, border=STROKE, radius=R_CARD,
+                 outer=None, k=1.0, corners=("nw", "ne", "sw", "se"), **kw):
         outer = outer if outer is not None else parent.cget("bg")
         super().__init__(parent, bg=fill, highlightthickness=1,
                          highlightbackground=border, highlightcolor=border, **kw)
-        r = max(3, int(round(radius * k)))
-        self._corner_imgs = []
-        specs = (
-            (dict(x=0, y=0), (r, r)),
-            (dict(relx=1.0, x=0, y=0, anchor="ne"), (0, r)),
-            (dict(x=0, rely=1.0, y=0, anchor="sw"), (r, 0)),
-            (dict(relx=1.0, rely=1.0, x=0, y=0, anchor="se"), (0, 0)),
-        )
-        for place_kw, (cx, cy) in specs:
+        self._outer = outer
+        self._fill = fill
+        self._border = border
+        r = self._r = max(3, int(round(radius * k)))
+        self._corners = []
+        for name in corners:
+            place_kw, _ = self._SPECS[name]
             c = tk.Canvas(self, width=r, height=r, bg=outer,
                           highlightthickness=0, bd=0)
             c.place(**place_kw)
+            cx, cy = self._CENTERS[name]
+            self._corners.append((c, cx * r, cy * r))
+        self._paint_corners()
+
+    def _paint_corners(self) -> None:
+        r = self._r
+        self._corner_imgs = []
+        for c, cx, cy in self._corners:
             img = aa_photo(c, r, r, [
-                circle_layer(r, r, cx, cy, r, border),
-                circle_layer(r, r, cx, cy, r - 1, fill),
-            ])
+                circle_layer(r, r, cx, cy, r, self._border),
+                circle_layer(r, r, cx, cy, r - 1, self._fill)])
             self._corner_imgs.append(img)
+            c.delete("all")
             c.create_image(0, 0, anchor="nw", image=img)
 
+    def set_border(self, color: str) -> None:
+        if color == self._border:
+            return
+        self._border = color
+        self.configure(highlightbackground=color, highlightcolor=color)
+        self._paint_corners()
 
-class GradientBand(tk.Canvas):
-    """横向多段渐变条（页眉）+ 径向柔光。
-    柔光不用 stipple（位图抖点在部分渲染路径下会变实色），
-    而是把光晕强度按列×band 预合成进渐变颜色里。"""
 
-    def __init__(self, parent, *, height, stops, k=1.0, glow=True, **kw):
-        super().__init__(parent, height=int(round(height * k)),
-                         highlightthickness=0, bd=0, **kw)
-        self._stops = stops
-        self._glow = glow
-        self._redraw_id = None
-        self.bind("<Configure>", lambda _e: self._schedule())
+class Flow(tk.Frame):
+    """左起横排、放不下就换行的容器。
 
-    def _schedule(self) -> None:
-        if self._redraw_id is not None:
-            self.after_cancel(self._redraw_id)
-        self._redraw_id = self.after(40, self._draw)
+    pack / grid 都不会自动换行，窄窗口下开关和规则按钮会被直接裁掉，
+    所以自己按可用宽度排。子控件用 add() 交进来，高度由本容器报给父级。"""
+
+    def __init__(self, parent, *, k=1.0, gap=0, vgap=0, **kw):
+        super().__init__(parent, **kw)
+        self._kids = []
+        self._gap = int(round(gap * k))
+        self._vgap = int(round(vgap * k))
+        self._h = 0
+        self.bind("<Configure>", lambda _e: self._relayout())
+
+    def add(self, widget, padl=0, padr=0):
+        self._kids.append((widget, int(round(padl)), int(round(padr))))
+        return widget
+
+    def _relayout(self) -> None:
+        avail = self.winfo_width()
+        if avail <= 1 or not self._kids:
+            return
+        x = y = rowh = 0
+        for w, padl, padr in self._kids:
+            ww = w.winfo_reqwidth() + padl + padr
+            if x and x + ww > avail:
+                x, y, rowh = 0, y + rowh + self._vgap, 0
+            w.place(x=x + padl, y=y)
+            x += ww + self._gap
+            rowh = max(rowh, w.winfo_reqheight())
+        h = y + rowh
+        if h != self._h:
+            self._h = h
+            self.configure(height=h)
+
+
+# ------------------------------------------------------------------ 导航
+
+class NavView(tk.Canvas):
+    """左侧导航栏（WinUI NavigationView）：图标 + 文字 + 左侧强调色指示条。
+    选中态用白 alpha 底，指示条在项之间滑动。"""
+
+    def __init__(self, parent, items, variable, *, k=1.0, outer=None,
+                 width=196, item_h=38, gap=4, size=10):
+        self.k = k
+        self._items = list(items)               # (label, value, glyph)
+        self._var = variable
+        self._outer = outer if outer is not None else parent.cget("bg")
+        self._ih = int(round(item_h * k))
+        self._gap = int(round(gap * k))
+        self._font = font(parent, size)
+        self._icon_font = font(parent, int(round(size * 1.3)), icon=True)
+        self._pos = float(self._index())
+        self._hover = None
+        self._tween = _Tween(self)
+        self._key = None
+        self._ids = []
+        self._ind_item = None
+        n = len(self._items)
+        super().__init__(parent, width=int(round(width * k)),
+                         height=n * self._ih + (n - 1) * self._gap,
+                         bg=self._outer, highlightthickness=0, bd=0,
+                         cursor="hand2")
+        variable.trace_add("write", lambda *_a: self._slide())
+        self.bind("<Configure>", lambda _e: self._draw())
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._motion)
+        self.bind("<Leave>", lambda _e: self._set_hover(None))
+
+    def _index(self) -> int:
+        cur = self._var.get()
+        for i, (_label, value, _g) in enumerate(self._items):
+            if value == cur:
+                return i
+        return 0
+
+    def select(self, index: int) -> None:
+        self._var.set(self._items[index][1])
+
+    def _slide(self) -> None:
+        self._tween.run(self._pos, float(self._index()), DUR * 1.6,
+                        self._set_pos)
+
+    def _set_pos(self, p: float) -> None:
+        self._pos = p
+        self._place()
+
+    def _set_hover(self, i) -> None:
+        self._hover = i
+        self._place()
+
+    def _at(self, y: int):
+        step = self._ih + self._gap
+        i = int(y // step)
+        if 0 <= i < len(self._items) and y - i * step < self._ih:
+            return i
+        return None
+
+    def _motion(self, event) -> None:
+        i = self._at(event.y)
+        if i != self._hover:
+            self._set_hover(i)
+
+    def _click(self, event) -> None:
+        i = self._at(event.y)
+        if i is not None:
+            self._var.set(self._items[i][1])
 
     def _draw(self) -> None:
-        self._redraw_id = None
-        self.delete("grad")
         w, h = self.winfo_width(), self.winfo_height()
-        if w < 2 or h < 2:
+        if w < 20 or h < 10:
             return
-        bands = 8
-        for x in range(w):
-            base = _stops_color(self._stops, x / (w - 1))
-            for b in range(bands):
-                y0 = h * b / bands
-                y1 = h * (b + 1) / bands
-                g = 0.0
-                if self._glow:
-                    cy = (y0 + y1) / 2
-                    for cx, cy0, rad in ((w * 0.85, -h * 0.2, w * 0.55),
-                                         (w * 0.10, h * 1.3, w * 0.40)):
-                        d = (((x - cx) / rad) ** 2 + ((cy - cy0) / rad) ** 2) ** 0.5
-                        g = max(g, max(0.0, 1 - d) ** 2 * 0.12)
-                self.create_line(x, y0, x, y1 + 1,
-                                 fill=mix(base, "#ffffff", g), tags="grad")
-        self.tag_lower("grad")
+        k = self.k
+        ih, gap = self._ih, self._gap
+        if self._key != (w, ih):
+            self._key = (w, ih)
+            bx = int(round(4 * k))
+            bw = w - 2 * bx
+            self._hover_img = aa_photo(self, bw, ih, [
+                rr_layer(bw, ih, 0, 0, bw, ih, R_CTL * k,
+                         mix(self._outer, "#ffffff", 0.05))])
+            self._sel_img = aa_photo(self, bw, ih, [
+                rr_layer(bw, ih, 0, 0, bw, ih, R_CTL * k,
+                         mix(self._outer, "#ffffff", 0.08))])
+            iw = max(2, int(round(3 * k)))
+            ihh = int(round(16 * k))
+            self._ind_img = aa_photo(self, iw, ihh, [
+                rr_layer(iw, ihh, 0, 0, iw, ihh, iw / 2, ACCENT)])
+            if self._ind_item is None:
+                self._ind_item = self.create_image(0, 0, anchor="nw",
+                                                   image=self._ind_img)
+            else:
+                self.itemconfigure(self._ind_item, image=self._ind_img)
+            if not self._ids:
+                for i, (label, _v, glyph) in enumerate(self._items):
+                    y = i * (ih + gap)
+                    hov = self.create_image(bx, y, anchor="nw",
+                                            image=self._hover_img,
+                                            state="hidden")
+                    sel = self.create_image(bx, y, anchor="nw",
+                                            image=self._sel_img,
+                                            state="hidden")
+                    ico = self.create_text(
+                        int(round(22 * k)), y + ih / 2, text=glyph,
+                        font=self._icon_font)
+                    txt = self.create_text(
+                        int(round(42 * k)), y + ih / 2 + 1, text=label,
+                        anchor="w", font=self._font)
+                    self._ids.append((hov, sel, ico, txt))
+            else:
+                for i, (hov, sel, _ico, _txt) in enumerate(self._ids):
+                    y = i * (ih + gap)
+                    self.coords(hov, bx, y)
+                    self.coords(sel, bx, y)
+        self._place()
+
+    def _place(self) -> None:
+        if not self._ids:
+            return
+        k = self.k
+        ih, gap = self._ih, self._gap
+        sel = self._index()
+        ihh = self._ind_img.height()
+        self.coords(self._ind_item, 0,
+                    int(round(self._pos * (ih + gap) + (ih - ihh) / 2)))
+        for i, (hov, sitem, ico, txt) in enumerate(self._ids):
+            self.itemconfigure(sitem, state="normal" if i == sel else "hidden")
+            self.itemconfigure(
+                hov, state="normal" if (i == self._hover and i != sel)
+                else "hidden")
+            fg = INK if i == sel else mix(self._outer, "#ffffff", 0.76)
+            self.itemconfigure(ico, fill=fg)
+            self.itemconfigure(txt, fill=fg)
 
 
-class PillButton(tk.Canvas):
-    """圆角按钮（r-ctl）。primary = 粉→紫渐变深字；ghost = w08 chip 浅字。
-    hover 淡白罩、press 内缩反馈。"""
+# ------------------------------------------------------------------ 控件
 
-    def __init__(self, parent, text, *, command=None, kind="ghost", k=1.0,
-                 outer=None, size=10, height=34, padx=18):
+class Button(tk.Canvas):
+    """WinUI 按钮：accent = 强调色实底 + 深色字；normal = 控件底 + 1px 描边。
+    hover / press 只换填充色，不位移。"""
+
+    def __init__(self, parent, text, *, command=None, kind="normal", k=1.0,
+                 outer=None, size=10, height=32, padx=14):
         self.k = k
-        self.kind = kind
+        self.kind = "accent" if kind in ("accent", "primary") else "normal"
         self._text = text
         self._command = command
         self._state = "normal"
         self._hover = False
         self._pressed = False
-        self._font = (FONT, size, "bold" if kind == "primary" else "normal")
+        self._font = font(parent, size, semi=self.kind == "accent")
         self._pad = int(round(padx * k))
         h = int(round(height * k))
         w = tkfont.Font(root=parent, font=self._font).measure(text) + 2 * self._pad
@@ -461,56 +625,56 @@ class PillButton(tk.Canvas):
         w, h = self.winfo_width(), self.winfo_height()
         if w < 4 or h < 4:
             return
-        k = self.k
-        ins = int(round(1 * k)) if self._pressed else 0
         disabled = self._state != "normal"
-        key = (w, h, ins, self._hover, disabled)
+        key = (w, h, self._hover, self._pressed, disabled)
         if getattr(self, "_bg_key", None) != key:
             self._bg_key = key
-            r = R_CTL * k
-            if self.kind == "primary":
-                a, b = (PINK, PURPLE) if not disabled else (INSET, INSET)
-                if self._hover and not disabled:
-                    a, b = mix(a, "#ffffff", 0.08), mix(b, "#ffffff", 0.08)
-                if self._pressed:
-                    a, b = mix(a, "#000000", 0.06), mix(b, "#000000", 0.06)
-                color = lambda x, a=a, b=b, w=w: mix(a, b, x / max(1, w - 1))
-                self._bg_img = aa_photo(self, w, h, [
-                    rr_layer(w, h, ins, ins, w - ins, h - ins, r, color,
-                             gradient=True)])
+            r = R_CTL * self.k
+            if self.kind == "accent":
+                if disabled:
+                    fill = mix(CARD, "#ffffff", 0.04)
+                elif self._pressed:
+                    fill = ACCENT_PRESS
+                elif self._hover:
+                    fill = ACCENT_HOVER
+                else:
+                    fill = ACCENT
+                layers = [rr_layer(w, h, 0, 0, w, h, r, fill)]
             else:
-                fill = CHIP if not disabled else INSET
-                if self._hover and not disabled:
-                    fill = mix(fill, "#ffffff", 0.08)
-                if self._pressed:
-                    fill = mix(fill, "#000000", 0.06)
-                edge = BORDER_DIM if not disabled else mix(BG, "#000000", 0.1)
-                self._bg_img = aa_photo(self, w, h, [
-                    rr_layer(w, h, ins, ins, w - ins, h - ins, r, edge),
-                    rr_layer(w, h, ins + 1, ins + 1, w - ins - 1, h - ins - 1,
-                             r - 1, fill)])
+                if disabled:
+                    fill, edge = mix(CARD, "#ffffff", 0.03), STROKE_DIM
+                elif self._pressed:
+                    fill, edge = CTL_PRESS, STROKE_DIM
+                elif self._hover:
+                    fill, edge = CTL_HOVER, STROKE
+                else:
+                    fill, edge = CTL, STROKE
+                layers = [rr_layer(w, h, 0, 0, w, h, r, edge),
+                          rr_layer(w, h, 1, 1, w - 1, h - 1, r - 1, fill)]
+            self._bg_img = aa_photo(self, w, h, layers)
             if getattr(self, "_bg_item", None) is None:
                 self._bg_item = self.create_image(0, 0, anchor="nw")
                 self._txt_item = self.create_text(0, 0, font=self._font)
             self.itemconfigure(self._bg_item, image=self._bg_img)
-        fg = (DARK_ON_BRIGHT if self.kind == "primary" else INK) \
-            if not disabled else FAINT
+        if self.kind == "accent":
+            fg = ON_ACCENT if not disabled else FAINT
+        else:
+            fg = INK if not disabled else FAINT
         self.itemconfigure(self._txt_item, text=self._text, fill=fg)
         self.coords(self._bg_item, 0, 0)
-        self.coords(self._txt_item, w / 2, h / 2 + 1)
+        self.coords(self._txt_item, w / 2, h / 2)
 
 
 class Segmented(tk.Canvas):
-    """分段控件：w12 轨道 + 滑动语义色块（r-ctl），选中文字深色。
-    hover 淡白罩、press 内缩；滑块 140ms×1.6 CubicEase 平移。"""
+    """WinUI 分段控件：控件底轨道 + 滑动的白 alpha 选中块 + 1px 描边。
+    选中文字主色、未选中次要色；滑块 224ms CubicEase 平移。"""
 
     def __init__(self, parent, items, variable, *, k=1.0, outer=None,
-                 height=34, colors=None, size=10, bold=True):
+                 height=32, size=10):
         self.k = k
         self._items = list(items)
         self._var = variable
-        self._colors = colors or [PURPLE] * len(self._items)
-        self._font = (FONT, size, "bold" if bold else "normal")
+        self._font = font(parent, size)
         self._pos = float(self._index())
         self._hover_i = None
         self._pressed = False
@@ -541,8 +705,8 @@ class Segmented(tk.Canvas):
         self._var.set(self._items[index][1])
 
     def _slide(self) -> None:
-        target = float(self._index())
-        self._tween.run(self._pos, target, DUR * 1.6, self._set_pos)
+        self._tween.run(self._pos, float(self._index()), DUR * 1.6,
+                        self._set_pos)
 
     def _set_pos(self, p: float) -> None:
         self._pos = p
@@ -578,26 +742,27 @@ class Segmented(tk.Canvas):
         k = self.k
         n = len(self._items)
         seg = w / n
-        pad = 3 * k + (1 * k if self._pressed else 0)
+        pad = 2 * k
         sw = max(4, int(round(seg - 2 * pad)))
         sh = max(4, int(round(h - 2 * pad)))
-        sel = self._index()
-        color = self._colors[sel % len(self._colors)]
-        key = (w, h, sw, sh, color)
+        key = (w, h, sw, sh)
         if key != self._photo_key:
             self._photo_key = key
+            r = R_CTL * k
             self._track_img = aa_photo(self, w, h, [
-                rr_layer(w, h, 0, 0, w, h, R_CARD * k, BORDER_DIM),
-                rr_layer(w, h, 1, 1, w - 1, h - 1, R_CARD * k - 1, TRACK)])
+                rr_layer(w, h, 0, 0, w, h, r, STROKE_DIM),
+                rr_layer(w, h, 1, 1, w - 1, h - 1, r - 1, CTL)])
             self._slider_img = aa_photo(self, sw, sh, [
-                rect_layer(sw, sh, TRACK),
-                rr_layer(sw, sh, 0, 0, sw, sh, R_CTL * k, color)])
-            hw = max(4, int(round(seg - 6 * k)))
-            hh = max(4, int(round(h - 6 * k)))
+                rect_layer(sw, sh, CTL),
+                rr_layer(sw, sh, 0, 0, sw, sh, r, STROKE),
+                rr_layer(sw, sh, 1, 1, sw - 1, sh - 1, r - 1,
+                         mix(CARD, "#ffffff", 0.11))])
+            hw = max(4, int(round(seg - 2 * pad)))
+            hh = max(4, int(round(h - 2 * pad)))
             self._hover_img = aa_photo(self, hw, hh, [
-                rect_layer(hw, hh, TRACK),
-                rr_layer(hw, hh, 0, 0, hw, hh, R_CTL * k,
-                         mix(TRACK, "#ffffff", 0.08))])
+                rect_layer(hw, hh, CTL),
+                rr_layer(hw, hh, 0, 0, hw, hh, r,
+                         mix(CTL, "#ffffff", 0.045))])
             if self._track_item is None:
                 self._track_item = self.create_image(0, 0, anchor="nw")
                 self._hover_item = self.create_image(0, 0, anchor="nw",
@@ -622,34 +787,32 @@ class Segmented(tk.Canvas):
         sel = self._index()
         if self._hover_i is not None and self._hover_i != sel:
             self.itemconfigure(self._hover_item, state="normal")
-            self.coords(self._hover_item, self._hover_i * seg + 3 * self.k,
-                        3 * self.k)
+            self.coords(self._hover_item, self._hover_i * seg + pad, pad)
         else:
             self.itemconfigure(self._hover_item, state="hidden")
         self.coords(self._slider_item, self._pos * seg + pad, pad)
         near = int(round(self._pos))
         for i, item in enumerate(self._text_items):
-            self.coords(item, (i + 0.5) * seg, h / 2 + 1)
-            self.itemconfigure(
-                item, fill=DARK_ON_BRIGHT if i == near
-                else mix(TRACK, "#cbd5e1", 0.75))
+            self.coords(item, (i + 0.5) * seg, h / 2)
+            self.itemconfigure(item, fill=INK if i == near else MUTED)
 
 
 class Toggle(tk.Canvas):
-    """迷你开关：关 = w20 轨道 + 浅旋钮；开 = 成功色轨道 + 深旋钮，140ms 滑动。"""
+    """WinUI ToggleSwitch：文字在左、开关在右。
+    关 = 透明底 + 1px 描边 + 灰旋钮；开 = 强调色底 + 白旋钮，140ms 滑动。"""
 
-    def __init__(self, parent, text, variable, *, k=1.0, outer=None, size=9):
+    def __init__(self, parent, text, variable, *, k=1.0, outer=None, size=10):
         self.k = k
         self._var = variable
         self._text = text
-        self._font = (FONT, size)
+        self._font = font(parent, size)
         self._tw = int(round(40 * k))
-        self._th = int(round(22 * k))
+        self._th = int(round(20 * k))
         self._p = 1.0 if variable.get() else 0.0
         self._tween = _Tween(self)
-        gap = int(round(8 * k))
-        tw = tkfont.Font(root=parent, font=self._font).measure(text)
-        super().__init__(parent, width=self._tw + gap + tw + int(round(4 * k)),
+        self._gap = int(round(8 * k))
+        self._tw_txt = tkfont.Font(root=parent, font=self._font).measure(text)
+        super().__init__(parent, width=self._tw_txt + self._gap + self._tw,
                          height=self._th + int(round(4 * k)),
                          bg=outer if outer is not None else parent.cget("bg"),
                          highlightthickness=0, bd=0, cursor="hand2")
@@ -672,15 +835,17 @@ class Toggle(tk.Canvas):
         if w < tw or h < th:
             return
         y0 = (h - th) / 2
+        x0 = self._tw_txt + self._gap
         p = self._p
-        track = mix(mix(BG, "#ffffff", 0.20), GREEN, p)
-        outline = mix(BORDER_DIM, mix(GREEN, "#ffffff", 0.25), p)
-        knob = mix("#e5e7eb", DARK_ON_BRIGHT, p)
-        kr = th / 2 - 3 * k
+        outer = self.cget("bg")
+        track = mix(mix(outer, "#ffffff", 0.04), ACCENT, p)
+        edge = mix(mix(outer, "#ffffff", 0.42), ACCENT, p)
+        knob = mix(mix(outer, "#ffffff", 0.70), "#ffffff", p)
+        kr = th / 2 - 4 * k
         kx = th / 2 + (tw - th) * p
         # 抗锯齿 photo：轨道每帧重生成（颜色补间），行数少、put 次数 O(h)
         timg = aa_photo(self, tw, th, [
-            rr_layer(tw, th, 0, 0, tw, th, th / 2, outline),
+            rr_layer(tw, th, 0, 0, tw, th, th / 2, edge),
             rr_layer(tw, th, 1, 1, tw - 1, th - 1, th / 2 - 1, track)])
         kd = int(math.ceil(kr * 2))
         kimg = aa_photo(self, kd, kd, [
@@ -690,22 +855,21 @@ class Toggle(tk.Canvas):
             self._track_item = self.create_image(0, 0, anchor="nw")
             self._knob_item = self.create_image(0, 0, anchor="nw")
             self._txt_item = self.create_text(
-                tw + 8 * k, h / 2 + 1, anchor="w", text=self._text,
+                0, h / 2, anchor="w", text=self._text,
                 font=self._font, fill=INK)
         self.itemconfigure(self._track_item, image=timg)
-        self.coords(self._track_item, 0, y0)
+        self.coords(self._track_item, x0, y0)
         self.itemconfigure(self._knob_item, image=kimg)
-        self.coords(self._knob_item, kx - kr, y0 + th / 2 - kr)
+        self.coords(self._knob_item, x0 + kx - kr, y0 + th / 2 - kr)
         self._imgs = (timg, kimg)
-        self.itemconfigure(self._txt_item, fill=mix(MUTED, INK, p))
 
 
 class StatCard(tk.Canvas):
-    """指标卡：w06→w10 渐变圆角底 + 10px 标签 + 19px 等宽主值 + 3px 语义条 + 副行。
-    进度条宽度 140ms 展开，数字等宽不抖。"""
+    """指标卡：卡片底 + 1px 描边 + 标签 + 大号数字 + 4px 进度条 + 副行。
+    进度条宽度 140ms 展开，数字最小宽度固定不抖。"""
 
-    def __init__(self, parent, label, *, k=1.0, height=96, unit="",
-                 bar=MINT, outer=None):
+    def __init__(self, parent, label, *, k=1.0, height=92, unit="",
+                 bar=ACCENT, outer=None):
         self.k = k
         self._label = label
         self._unit = unit
@@ -718,6 +882,9 @@ class StatCard(tk.Canvas):
         super().__init__(parent, height=int(round(height * k)),
                          bg=outer if outer is not None else parent.cget("bg"),
                          highlightthickness=0, bd=0)
+        self._font_label = font(parent, 9)
+        self._font_sub = font(parent, 8)
+        self._font_value = font(parent, 19, semi=True)
         self.bind("<Configure>", lambda _e: self._draw())
 
     def set(self, value, sub="", ratio=0.0, bar=None) -> None:
@@ -742,53 +909,48 @@ class StatCard(tk.Canvas):
         r = R_CARD * k
         if getattr(self, "_card_key", None) != (w, h):
             self._card_key = (w, h)
-            top = CARD_HI
-            bot = mix(BG, "#ffffff", 0.04)
             self._card_img = aa_photo(self, w, h, [
-                rr_layer(w, h, 0, 0, w, h, r, BORDER),
-                rr_layer(w, h, 1, 1, w - 1, h - 1, r - 1,
-                         lambda x, w=w: mix(top, bot, x / max(1, w - 1)),
-                         gradient=True)])
+                rr_layer(w, h, 0, 0, w, h, r, STROKE),
+                rr_layer(w, h, 1, 1, w - 1, h - 1, r - 1, CARD)])
         self.create_image(0, 0, anchor="nw", image=self._card_img)
-        pad = 12 * k
+        pad = 14 * k
         self.create_text(pad, pad - 2 * k, text=self._label, anchor="nw",
-                         font=(FONT, 9), fill=CARD_LABEL)
-        vf = (NUM_FONT, 15, "bold")
-        self.create_text(pad, pad + 13 * k, text=self._value, anchor="nw",
-                         font=vf, fill=INK)
+                         font=self._font_label, fill=CARD_LABEL)
+        self.create_text(pad, pad + 14 * k, text=self._value, anchor="nw",
+                         font=self._font_value, fill=INK)
         if self._unit:
-            f = tkfont.Font(root=self, font=vf)
+            f = tkfont.Font(root=self, font=self._font_value)
             vw = f.measure(self._value)
             self._minw = max(getattr(self, "_minw", 0), f.measure("000"))
-            self.create_text(pad + max(vw, self._minw) + 5 * k, pad + 24 * k,
+            self.create_text(pad + max(vw, self._minw) + 5 * k, pad + 27 * k,
                              text=self._unit, anchor="nw",
-                             font=(FONT, 8), fill=CARD_LABEL)
-        bh = max(2, int(round(3 * k)))
-        by = int(round(h - 24 * k))
+                             font=self._font_sub, fill=CARD_LABEL)
+        bh = max(2, int(round(4 * k)))
+        by = int(round(h - 26 * k))
         bw = w - 2 * int(pad)
         layers = [rr_layer(bw, bh, 0, 0, bw, bh, R_BAR * k,
-                           mix(CARD, "#ffffff", 0.08))]
+                           mix(CARD, "#ffffff", 0.10))]
         if self._shown > 0:
             fw = max(bh, int(round(bw * self._shown)))
             layers.append(rr_layer(bw, bh, 0, 0, fw, bh, R_BAR * k, self._bar))
         bimg = aa_photo(self, bw, bh, layers)
         self._bar_img = bimg
         self.create_image(int(pad), by, anchor="nw", image=bimg)
-        self.create_text(pad, h - 15 * k, text=self._sub, anchor="nw",
-                         font=(FONT, 8), fill=CARD_SUB)
+        self.create_text(pad, h - 17 * k, text=self._sub, anchor="nw",
+                         font=self._font_sub, fill=CARD_SUB)
 
 
 class Badge(tk.Canvas):
-    """状态 chip：w08 底 + w12 描边 + 语义色点（预合成光晕环）+ 冷白文字。
+    """状态 chip：控件底 + 1px 描边 + 语义色点 + 文字。
     宽度只增不减，计数刷新不抖。"""
 
     def __init__(self, parent, text, dot=INK, *, k=1.0, outer=None, size=9):
         self.k = k
-        self._font = (FONT, size)
+        self._font = font(parent, size)
         self._text = text
         self._dot = dot
         self._minw = 0
-        super().__init__(parent, height=int(round(26 * k)),
+        super().__init__(parent, height=int(round(24 * k)),
                          bg=outer if outer is not None else parent.cget("bg"),
                          highlightthickness=0, bd=0)
         self._resize()
@@ -803,7 +965,7 @@ class Badge(tk.Canvas):
 
     def _resize(self) -> None:
         tw = tkfont.Font(root=self, font=self._font).measure(self._text)
-        self._minw = max(self._minw, int(tw + 40 * self.k))
+        self._minw = max(self._minw, int(tw + 36 * self.k))
         super().configure(width=self._minw)
 
     def _draw(self) -> None:
@@ -814,11 +976,10 @@ class Badge(tk.Canvas):
         if getattr(self, "_key", None) != (w, h, self._dot):
             self._key = (w, h, self._dot)
             dr = 3 * k
-            cx, cy = 13 * k, h / 2
+            cx, cy = 12 * k, h / 2
             self._img = aa_photo(self, w, h, [
-                rr_layer(w, h, 0, 0, w, h, R_CHIP * k, BORDER_DIM),
-                rr_layer(w, h, 1, 1, w - 1, h - 1, R_CHIP * k - 1, CHIP),
-                circle_layer(w, h, cx, cy, dr * 2, mix(CHIP, self._dot, 0.28)),
+                rr_layer(w, h, 0, 0, w, h, R_CHIP * k, STROKE_DIM),
+                rr_layer(w, h, 1, 1, w - 1, h - 1, R_CHIP * k - 1, CTL),
                 circle_layer(w, h, cx, cy, dr, self._dot)])
             if getattr(self, "_img_item", None) is None:
                 self._img_item = self.create_image(0, 0, anchor="nw")
@@ -826,14 +987,14 @@ class Badge(tk.Canvas):
                                                   font=self._font)
             self.itemconfigure(self._img_item, image=self._img)
         self.itemconfigure(self._txt_item, text=self._text, fill=INK)
-        self.coords(self._txt_item, 23 * k, h / 2 + 1)
+        self.coords(self._txt_item, 21 * k, h / 2)
 
 
 class VScroll(tk.Canvas):
-    """自绘 Win11 式竖向滚动条：无箭头无 grip，圆角胶囊滑块，
-    hover 提亮、按住拖动、点轨道翻页、滚轮滚动。"""
+    """Win11 式细滚动条：没有轨道和箭头，只有圆角细滑块，
+    hover / 拖动时变宽变亮；点轨道翻页、滚轮滚动。"""
 
-    def __init__(self, parent, *, command, k=1.0, outer=INSET, **kw):
+    def __init__(self, parent, *, command, k=1.0, outer=CARD, **kw):
         self.k = k
         self._cmd = command
         self._outer = outer
@@ -872,26 +1033,20 @@ class VScroll(tk.Canvas):
         w, h = self.winfo_width(), self.winfo_height()
         if w < 4 or h < 8:
             return
-        if getattr(self, "_track_key", None) != (w, h):
-            self._track_key = (w, h)
-            self._track_img = aa_photo(self, w, h, [
-                rr_layer(w, h, 0, 0, w, h, w / 2,
-                         mix(self._outer, "#000000", 0.22))])
-            if getattr(self, "_track_item", None) is None:
-                self._track_item = self.create_image(0, 0, anchor="nw")
-                self._thumb_item = self.create_image(0, 0, anchor="nw")
-            self.itemconfigure(self._track_item, image=self._track_img)
         _, th, y0 = self._geom()
+        active = self._grab is not None or self._hover
+        tw = max(3, int(round((6 if active else 3) * self.k)))
         thi = int(round(th))
-        alpha = 0.30 if self._grab is not None else (0.24 if self._hover else 0.18)
-        if getattr(self, "_thumb_key", None) != (w, thi, alpha):
-            self._thumb_key = (w, thi, alpha)
-            tw = w - 2
+        alpha = 0.62 if self._grab is not None else (0.50 if self._hover else 0.34)
+        if getattr(self, "_thumb_key", None) != (tw, thi, alpha):
+            self._thumb_key = (tw, thi, alpha)
             self._thumb_img = aa_photo(self, tw, thi, [
                 rr_layer(tw, thi, 0, 0, tw, thi, tw / 2,
                          mix(self._outer, "#ffffff", alpha))])
+            if getattr(self, "_thumb_item", None) is None:
+                self._thumb_item = self.create_image(0, 0, anchor="nw")
             self.itemconfigure(self._thumb_item, image=self._thumb_img)
-        self.coords(self._thumb_item, 1, y0)
+        self.coords(self._thumb_item, (w - tw) / 2, y0)
 
     def _click(self, e) -> None:
         _, th, y0 = self._geom()

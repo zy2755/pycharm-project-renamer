@@ -204,8 +204,8 @@ rename_tool/
   project.py            改名总流程、预检、回滚
   batch.py              批量：扫项目、命名规则、逐项执行
   dnd.py                Windows 拖放（DragAcceptFiles + WM_DROPFILES，零依赖）
-  gui.py                图形界面（深色亚克力主题）
-  ui_widgets.py         自绘控件：圆角卡片/渐变页眉/分段/开关/指标卡/滚动条
+  gui.py                图形界面（Win11 云母深色主题）
+  ui_widgets.py         自绘控件库：抗锯齿引擎 + 圆角卡片/自动换行容器/导航栏/按钮/分段/开关/指标卡/徽标/滚动条
 tests/
   e2e.py                端到端测试（造真项目、真 venv 来跑）
   e2e_batch.py          批量模式的端到端测试
@@ -250,6 +250,7 @@ python tests/ui_smooth.py   # 切页/开关动效帧率与抗锯齿检查
 
 - **Windows 10 / 11**，实测在 Windows 11 家庭中文版 + Python 3.10 / 3.13 / 3.14 下通过全部测试（35 + 34 + 16 + 32 + 39 项断言）。
 - **界面在 Tk 8.6 和 Tk 9 下都能正常渲染**：自绘抗锯齿控件在 Tk 9 用 `#rrggbbaa` 透明色，在 Tk 8.6（Python 3.13 及更早自带）会退回「与画布底色预混合」的写法，视觉一致。
+- **半粗体文字统一用 `Microsoft YaHei UI` + bold**：Tk 里 Segoe 的半粗体族遇到中文会被 GDI 回落到宋体（衬线），只有自带中文字形的族才稳。
 - **文件拖拽、全局解释器表 / 终端记忆同步仅 Windows 可用**（非 Windows 上自动跳过，其余功能不受影响）。
 - **不用虚拟环境的项目**照样能改名（只改目录 + `.idea`）。
 - **多个虚拟环境**（比如 `.venv` 和 `venv` 并存）会逐个处理。
