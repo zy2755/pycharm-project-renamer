@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import idefix, ideglobal, paths, venvfix
+from . import idefix, ideglobal, ideworkspace, paths, venvfix
 
 Log = Callable[[str], None]
 
@@ -41,6 +41,7 @@ class Options:
     clean_pyc: bool = True
     scan_others: bool = True
     fix_ide_sdk: bool = True          # 同步 PyCharm 全局解释器表（jdk.table.xml）
+    fix_ide_ws: bool = True           # 同步 PyCharm 工作区记忆（终端标签目录等）
 
 
 @dataclass
@@ -76,6 +77,7 @@ class Result:
     plan: Plan | None = None
     idea: idefix.IdeaReport | None = None
     ide_sdk: ideglobal.SyncReport | None = None
+    ide_ws: ideworkspace.SyncReport | None = None
     venvs: list[VenvOutcome] = field(default_factory=list)
     scan_hits: list[tuple[str, int]] = field(default_factory=list)
     messages: list[str] = field(default_factory=list)
@@ -269,6 +271,38 @@ def _sync_ide_sdks(old_root: Path, new_root: Path, res: Result, log: Log,
     return srep
 
 
+def _sync_ide_ws(old_root: Path, new_root: Path, res: Result, log: Log,
+                 title: str = "同步 PyCharm 终端记忆目录…") -> ideworkspace.SyncReport | None:
+    """同步 PyCharm 工作区记忆里跑偏的终端目录和旧路径（失败只记日志，不中断）。"""
+    log(title)
+    try:
+        wrep = ideworkspace.sync_workspace(old_root, new_root)
+    except Exception as exc:                      # noqa: BLE001
+        log(f"  同步终端记忆时出错：{exc}")
+        return None
+    if res.ide_ws is None:
+        res.ide_ws = wrep
+    else:
+        res.ide_ws.merge(wrep)
+    if wrep.skipped_running:
+        log("  PyCharm 正在运行，先跳过（关掉 PyCharm 后再运行一次即可）")
+    elif wrep.tab_count or wrep.path_count:
+        bits: list[str] = []
+        if wrep.tab_count:
+            bits.append(f"{wrep.tab_count} 个终端标签目录")
+        if wrep.path_count:
+            bits.append(f"{wrep.path_count} 处旧路径")
+        log("  更新了 " + "、".join(bits) + "，原状态已备份")
+        for line in wrep.changed_tabs:
+            log(f"    {line}")
+    elif wrep.problems:
+        for prob in wrep.problems:
+            log(f"  问题：{prob}")
+    else:
+        log("  终端记忆没有跑偏，无需改动")
+    return wrep
+
+
 def _handle_venv(plan: Plan, old_v: venvfix.VenvInfo, new_root: Path, opts: Options,
                  frozen: dict[str, str], res: Result, log: Log) -> None:
     """处理单个虚拟环境：修 / 重建 / 验证。"""
@@ -369,6 +403,12 @@ def execute(plan: Plan, opts: Options, log: Log = lambda _m: None) -> Result:
         if opts.fix_ide_sdk:
             _sync_ide_sdks(old_root, new_root, res, log)
 
+        # ---- 2c. 同步 PyCharm 工作区记忆（终端标签目录等）----
+        # 终端标签上次停在哪是 PyCharm 记在用户目录里的；旧目录没了会被退回到
+        # 父目录，PyCharm 找不到对应解释器就不给终端激活 venv（没有 (.venv) 提示符）
+        if opts.fix_ide_ws:
+            _sync_ide_ws(old_root, new_root, res, log)
+
     # ---- 3. 修虚拟环境 ----
     if opts.fix_venv:
         for old_v in plan.venvs:
@@ -465,11 +505,13 @@ def repair_only(root: str | os.PathLike, opts: Options, log: Log = lambda _m: No
         for prob in outcome.problems:
             log(f"  仍未通过：{prob}")
 
+    # .idea 里残留的旧引用能反推出旧项目根（venv 已经修好时，只剩它还记着旧路径）
+    for old in ideglobal.guess_old_roots(root, [v.root for v in venvs]):
+        _remember(old)
+
     # PyCharm 全局解释器表 + .idea 里残留的旧引用：
     # 就算 venv 已经修好（exe 里是新路径），这一层也可能是旧的。
     if opts.fix_ide_sdk:
-        for old in ideglobal.guess_old_roots(root, [v.root for v in venvs]):
-            _remember(old)
         for old in candidates:
             srep = _sync_ide_sdks(old, root, res, log,
                                   title=f"同步 PyCharm 解释器表（{old.name} → {root.name}）…")
@@ -480,6 +522,15 @@ def repair_only(root: str | os.PathLike, opts: Options, log: Log = lambda _m: No
                         log(f"  同步了 .idea 里的 {len(set(irep.touched_files))} 个配置文件")
                 except Exception as exc:              # noqa: BLE001
                     log(f"  .idea 同步时出错：{exc}")
+
+    # PyCharm 工作区记忆里的终端标签目录：就算旧根未知（venv 早已修好），
+    # 也按「不在项目里且是项目上级目录或已不存在」归位到项目根
+    if opts.fix_ide_ws:
+        olds = candidates or [root]
+        for old in olds:
+            title = (f"同步 PyCharm 终端记忆（{old.name} → {root.name}）…"
+                     if not paths.same_path(old, root) else "检查 PyCharm 终端记忆…")
+            _sync_ide_ws(old, root, res, log, title=title)
 
     res.ok = all(o.action != "failed" and not o.problems for o in res.venvs)
     return res

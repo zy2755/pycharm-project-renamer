@@ -365,7 +365,7 @@ class App(tk.Tk):
         for text, var, padl in (
             ("修复 .idea 配置", self.var_idea, 0),
             ("修复虚拟环境", self.var_venv, 20),
-            ("同步 PyCharm 解释器表", self.var_ide_sdk, 20),
+            ("同步 PyCharm 配置", self.var_ide_sdk, 20),
             ("扫描旧路径（只报告）", self.var_scan, 20),
         ):
             uw.Toggle(row1, text, var, k=self.k, outer=CARD).pack(
@@ -1055,6 +1055,7 @@ class App(tk.Tk):
             venv_mode=self.var_mode.get(),
             scan_others=self.var_scan.get(),
             fix_ide_sdk=self.var_ide_sdk.get(),
+            fix_ide_ws=self.var_ide_sdk.get(),
         )
 
     def _make_batch_opts(self, name: str) -> project.Options:
@@ -1065,6 +1066,7 @@ class App(tk.Tk):
             venv_mode=self.var_b_mode.get(),
             scan_others=self.var_b_scan.get(),
             fix_ide_sdk=self.var_b_idea.get(),      # 批量页不另设开关，跟「修复 .idea」联动
+            fix_ide_ws=self.var_b_idea.get(),
         )
 
     def _preview(self, quiet: bool = False) -> project.Plan | None:
@@ -1097,7 +1099,7 @@ class App(tk.Tk):
             if plan.idea:
                 lines.append(".idea：会修模块名和绝对路径")
                 if self.var_ide_sdk.get():
-                    lines.append("解释器表：会同步 PyCharm 全局配置里指向旧路径的 SDK 条目")
+                    lines.append("PyCharm 配置：会同步全局解释器表和终端记忆目录（终端标签停在旧目录的问题）")
             for w in plan.warnings:
                 lines.append(f"提醒：{w}")
             self._append_log("— 预演 —")
@@ -1305,6 +1307,15 @@ class App(tk.Tk):
             elif sdk.sdk_count:
                 extra += (f"\n\nPyCharm 全局解释器表已同步 {sdk.sdk_count} 个条目"
                           "（原配置已备份），重启 PyCharm 后生效。")
+        ws = getattr(res, "ide_ws", None)
+        if ws is not None:
+            if ws.skipped_running:
+                extra += ("\n\nPyCharm 刚才在运行，终端记忆目录没有同步；"
+                          "关掉 PyCharm 后用「只修虚拟环境」再点一次就能补上。")
+            elif ws.tab_count or ws.path_count:
+                extra += ("\n\nPyCharm 终端记忆已同步"
+                          f"（{ws.tab_count} 个终端标签目录、{ws.path_count} 处旧路径，"
+                          "原状态已备份），重启 PyCharm 后终端会回到项目根并自动激活 (.venv)。")
 
         target = ""
         if res and res.plan:

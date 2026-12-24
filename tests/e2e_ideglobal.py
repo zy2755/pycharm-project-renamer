@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT))
 
-from rename_tool import ideglobal, paths, project, venvfix  # noqa: E402
+from rename_tool import ideglobal, ideworkspace, paths, project, venvfix  # noqa: E402
 
 BASE_PY = Path(sys.executable)
 LAB = (Path("D:/Projects/_e2e_ideglobal") if os.name == "nt"
@@ -314,6 +314,9 @@ def main() -> int:
     _ORIG_FIND_TABLES = ideglobal.find_tables
     ideglobal.find_tables = lambda *_a, **_k: []
     ideglobal.pycharm_running = lambda: False
+    # 终端记忆同步不是本文件的测试对象，也别去碰真实配置
+    ideworkspace.find_workspaces = lambda *_a, **_k: []
+    ideworkspace.pycharm_running = lambda: False
 
     if LAB.exists():
         shutil.rmtree(LAB, ignore_errors=True)
