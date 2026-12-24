@@ -190,6 +190,65 @@ def test_no_venv() -> None:
     check((new / "readme.md").is_file(), "文件还在")
 
 
+def test_multi_history() -> None:
+    """一个 venv 里混着多段历史路径：改过好几次名 / 挪过几次家留下的。
+
+    真实案例：pip 装的一批记着 A 路径，后来 PyInstaller 装的那批记着 B 路径。
+    只认一个旧根的话，只能修好其中一批。
+    """
+    print("\n[6] 多段历史路径")
+    root = LAB / "多段历史项目"
+    shutil.rmtree(root, ignore_errors=True)
+    make_project(root)
+
+    v = venvfix.detect(root)[0]
+    scripts = root / ".venv" / "Scripts"
+    fake_a = r"D:\OldPlace\多段历史项目\.venv\Scripts\python.exe"
+    fake_b = r"D:\Projects\多段历史项目\.venv\Scripts\python.exe"
+
+    exes = [e for e in sorted(scripts.glob("*.exe")) if venvfix.read_exe_shebang(e)]
+    check(len(exes) >= 3, "至少 3 个入口程序", str(len(exes)))
+    for i, exe in enumerate(exes):
+        start, end, raw = venvfix.read_exe_shebang(exe)
+        _text, enc = venvfix.decode_shebang(raw)
+        venvfix.write_exe_shebang(exe, start, end, fake_a if i % 2 == 0 else fake_b, enc)
+
+    # 文本文件里也写一段历史路径（activate.bat 的 VIRTUAL_ENV）
+    act = scripts / "activate.bat"
+    raw_act = act.read_bytes()
+    wrote_text = False
+    for enc in ("utf-8", "gbk"):
+        old_b = str(root).encode(enc)
+        if old_b in raw_act:
+            act.write_bytes(raw_act.replace(old_b, r"D:\OldPlace\多段历史项目".encode(enc)))
+            wrote_text = True
+            break
+    check(wrote_text, "已把 activate.bat 改成历史路径")
+
+    guessed = venvfix.guess_old_roots(v, root)
+    check(len(guessed) >= 2, "能识别出多段历史路径", str(guessed))
+
+    res = project.repair_only(root, project.Options(new_name=""), lambda m: None)
+    check(res.ok, "整体修复成功", str([o.problems for o in res.venvs]))
+
+    target = str(v.python).lower()
+    leftover = []
+    for e in sorted(scripts.glob("*.exe")):
+        hit = venvfix.read_exe_shebang(e)
+        if hit:
+            t, _ = venvfix.decode_shebang(hit[2])
+            if t.lower() != target:
+                leftover.append((e.name, t))
+    check(not leftover, "所有入口点都指向当前解释器", str(leftover))
+
+    if wrote_text:
+        check("OldPlace" not in act.read_text(encoding="utf-8", errors="ignore"),
+              "activate.bat 里的历史路径也修了")
+
+    probs = venvfix.verify(v)
+    check(not probs, "自检通过", str(probs))
+
+
 def main() -> int:
     if LAB.exists():
         shutil.rmtree(LAB, ignore_errors=True)
@@ -200,6 +259,7 @@ def main() -> int:
     test_invalid_names()
     test_repair_broken()
     test_no_venv()
+    test_multi_history()
 
     print("\n" + "=" * 56)
     print(f"通过 {len(PASSED)} 项，失败 {len(FAILED)} 项")

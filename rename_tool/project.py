@@ -395,15 +395,19 @@ def repair_only(root: str | os.PathLike, opts: Options, log: Log = lambda _m: No
         res.venvs.append(outcome)
         log(f"检查 {v.name} …")
 
-        old_root = venvfix.guess_old_root(v, root)
-        if old_root is None:
+        old_roots = venvfix.guess_old_roots(v, root)
+        if not old_roots:
             outcome.action = "skipped"
             outcome.message = "里面的路径都是对的，不用修"
             outcome.problems = venvfix.verify(v)
             log(f"  {outcome.message}")
             continue
 
-        log(f"  它以为自己在：{old_root}")
+        old_root = old_roots[0]
+        log(f"  它以为自己在：{old_root}"
+            + (f"（另有 {len(old_roots) - 1} 段历史路径）" if len(old_roots) > 1 else ""))
+        for other in old_roots[1:]:
+            log(f"    历史路径：{other}")
         rep = venvfix.repair(v, old_root, root, clean_pyc=opts.clean_pyc)
         outcome.report = rep
         outcome.action = "repaired"

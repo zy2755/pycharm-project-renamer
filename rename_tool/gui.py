@@ -678,9 +678,11 @@ class App(tk.Tk):
                         lines.append(f"  入口程序：{len(eps)} 个"
                                      + ("  →  " + "、".join(Path(e.split(' → ')[0]).name
                                                             for e in eps[:6]) if eps else ""))
-                        old = venvfix.guess_old_root(v, root)
-                        if old:
-                            lines.append(f"  ⚠ 它以为项目在：{old}（已经失效，需要修）")
+                        olds = venvfix.guess_old_roots(v, root)
+                        if olds:
+                            lines.append(f"  ⚠ 它以为项目在：{olds[0]}（已经失效，需要修）")
+                            if len(olds) > 1:
+                                lines.append(f"     共 {len(olds)} 段历史路径，都会修")
                         else:
                             lines.append("  ✓ 路径指向正确")
                 else:
@@ -712,9 +714,13 @@ class App(tk.Tk):
                 for v in venvs:
                     lines.append(f"虚拟环境：{v.root}")
                     eps = venvfix.entry_points(v)
-                    old = venvfix.guess_old_root(v, root)
-                    if old:
-                        lines.append(f"  ⚠ 记录的旧路径：{old}")
+                    olds = venvfix.guess_old_roots(v, root)
+                    if olds:
+                        lines.append(f"  ⚠ 记录的旧路径：{olds[0]}")
+                        for other in olds[1:]:
+                            lines.append(f"                  {other}")
+                        if len(olds) > 1:
+                            lines.append(f"     （共 {len(olds)} 段历史路径，都会修好）")
                         lines.append(f"  → 将改成：{root}")
                     else:
                         lines.append("  ✓ 路径已经是对的，不用修")

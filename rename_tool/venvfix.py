@@ -243,7 +243,28 @@ def write_exe_shebang(path: Path, start: int, end: int, new_text: str, enc: str 
 # 修复
 # --------------------------------------------------------------------------- #
 
-def _fix_exe_shebangs(venv: VenvInfo, old_root: str, new_root: str, report: RepairReport) -> None:
+def _shebang_target(venv: VenvInfo, text: str) -> str | None:
+    """这条 shebang 应该指向哪个解释器。
+
+    只认解释器本身（python.exe / pythonw.exe）。指向别的东西的一律不动，
+    免得把某些自定义入口点的参数行改坏。
+    """
+    name = Path(text.strip().strip('"')).name.lower()
+    if name in ("python.exe", "python"):
+        return str(venv.python)
+    if name in ("pythonw.exe", "pythonw"):
+        pw = venv.scripts / ("pythonw.exe" if IS_WINDOWS else "pythonw")
+        return str(pw) if pw.is_file() else str(venv.python)
+    return None
+
+
+def _fix_exe_shebangs(venv: VenvInfo, report: RepairReport) -> None:
+    """把每个入口点的 shebang 归位到**当前** venv 的解释器。
+
+    不依赖「旧路径」推断 —— 一个 venv 可能经历过多次搬家/改名，不同时期装的包
+    会记录不同的历史路径（pip 装的记一条、后来 PyInstaller 装的又记另一条）。
+    只要 exe 指的还不是当前 venv 的 python.exe，就改过来。
+    """
     if not venv.scripts.is_dir():
         return
     for exe in sorted(venv.scripts.glob("*.exe")):
@@ -251,15 +272,18 @@ def _fix_exe_shebangs(venv: VenvInfo, old_root: str, new_root: str, report: Repa
         if not hit:
             continue
         start, end, raw = hit
-        old_text, enc = decode_shebang(raw)
-        pairs = paths.build_pairs(old_root, new_root)
-        # 用字节对替换，能同时兜住编码不一致的情况
-        new_bytes, n = paths.replace_bytes(raw, pairs)
-        if n == 0:
+        text, enc = decode_shebang(raw)
+        target = _shebang_target(venv, text)
+        if target is None or paths.same_path(text.strip().strip('"'), target):
             continue
+        # 编码优先沿用原来的（多为 utf-8）；编不了再退回 utf-8，启动器都认
+        try:
+            new_raw = target.encode(enc)
+        except (UnicodeEncodeError, LookupError):
+            new_raw = target.encode("utf-8")
         try:
             data = exe.read_bytes()
-            exe.write_bytes(data[:start] + new_bytes + data[end:])
+            exe.write_bytes(data[:start] + new_raw + data[end:])
             report.exe_fixed += 1
             report.files_touched.append(str(exe))
         except OSError as exc:
@@ -336,14 +360,38 @@ def _clean_pycache(root: Path) -> int:
     return n
 
 
-def repair(venv: VenvInfo, old_root: str | os.PathLike, new_root: str | os.PathLike,
+def _merge_pairs(olds: list[str], new_root: str) -> list[tuple[bytes, bytes]]:
+    """把多个旧根 → 新根的替换对合并去重。"""
+    pairs: list[tuple[bytes, bytes]] = []
+    seen: set[bytes] = set()
+    for old in olds:
+        for a, b in paths.build_pairs(old, new_root):
+            key = a.lower()
+            if key not in seen:
+                seen.add(key)
+                pairs.append((a, b))
+    return pairs
+
+
+def repair(venv: VenvInfo, old_root: str | os.PathLike | None, new_root: str | os.PathLike,
            clean_pyc: bool = True) -> RepairReport:
-    """原位修复：把 venv 里所有旧路径改成新路径。"""
-    old_root, new_root = str(old_root), str(new_root)
-    pairs = paths.build_pairs(old_root, new_root)
+    """原位修复：把所有历史旧路径改成新路径，入口点逐个归位。
+
+    old_root 只是"已知的那个旧根"；venv 自己从 exe 里读出来的历史根也会一并处理 ——
+    一个 venv 可能改过几次名/挪过几次家，不同时期装的包记的路径不一样。
+    """
+    new_root = str(new_root)
+    olds: list[str] = []
+    if old_root:
+        olds.append(str(old_root))
+    for r in guess_old_roots(venv, new_root):
+        if not any(paths.same_path(str(r), o) for o in olds):
+            olds.append(str(r))
+
+    pairs = _merge_pairs(olds, new_root)
     report = RepairReport()
 
-    _fix_exe_shebangs(venv, old_root, new_root, report)
+    _fix_exe_shebangs(venv, report)
     _fix_scripts(venv, pairs, report)
     _fix_pyvenv_cfg(venv, pairs, report)
     _fix_site_packages(venv, pairs, report)
@@ -496,30 +544,59 @@ def entry_points(venv: VenvInfo) -> list[str]:
     return out
 
 
-def guess_old_root(venv: VenvInfo, current_root: str | os.PathLike) -> Path | None:
-    """从入口点 exe 的 shebang 反推"它以为"的项目根目录。
+def _project_depth(venv: VenvInfo, current_root: Path) -> int:
+    """venv 相对项目根的层数（通常是 1：<root>/.venv）。"""
+    try:
+        return len(venv.root.resolve().relative_to(current_root.resolve()).parts)
+    except (ValueError, OSError):
+        return 1
 
-    这是给「已经被改坏了的项目」准备的：不需要知道历史，直接问 exe 就明白了。
+
+def _root_from_python(python_path: Path, depth: int) -> Path | None:
+    """<root>/.venv/Scripts/python.exe → <root>。结构不像 venv 就返回 None。"""
+    if python_path.parent.name.lower() != "scripts":
+        return None
+    old_root = python_path.parent.parent          # venv 根
+    for _ in range(depth):
+        old_root = old_root.parent
+    if old_root == old_root.parent:               # 不会认到盘符根
+        return None
+    return old_root
+
+
+def guess_old_roots(venv: VenvInfo, current_root: str | os.PathLike) -> list[Path]:
+    """列出 exe 里记着的**所有**历史项目根（排除当前根），按出现次数从多到少。
+
+    为什么要"所有"：一个 venv 可能被改过好几次名 / 挪过几次家 ——
+    早期装的包记早期路径，后来装的包记后来的路径（比如 PyInstaller 的入口点
+    和 pip 的入口点就可能不是同一批）。只认一个旧根，另一批就修不到。
     """
-    scripts_name = venv.scripts.name
+    current_root = Path(current_root)
+    depth = _project_depth(venv, current_root)
+    if not venv.scripts.is_dir():
+        return []
+
+    counts: dict[str, int] = {}
+    first_seen: dict[str, Path] = {}
     for exe in sorted(venv.scripts.glob("*.exe")):
         hit = read_exe_shebang(exe)
         if not hit:
             continue
         text, _ = decode_shebang(hit[2])
-        p = Path(text)
-        if p.name.lower() not in ("python.exe", "python"):
+        p = Path(text.strip().strip('"'))
+        if p.name.lower() not in ("python.exe", "python", "pythonw.exe", "pythonw"):
             continue
-        # <根>\.venv\Scripts\python.exe  →  p.parent.parent = venv 根
-        old_venv_root = p.parent.parent
-        try:
-            depth = len(venv.root.resolve().relative_to(Path(current_root).resolve()).parts)
-        except (ValueError, OSError):
-            depth = 1
-        old_root = old_venv_root
-        for _ in range(depth):
-            old_root = old_root.parent
-        if paths.same_path(old_root, current_root):
-            return None
-        return old_root
-    return None
+        old_root = _root_from_python(p, depth)
+        if old_root is None or paths.same_path(old_root, current_root):
+            continue
+        key = os.path.normcase(paths.normalize(str(old_root)))
+        counts[key] = counts.get(key, 0) + 1
+        first_seen.setdefault(key, old_root)
+
+    return [first_seen[k] for k in sorted(counts, key=lambda k: -counts[k])]
+
+
+def guess_old_root(venv: VenvInfo, current_root: str | os.PathLike) -> Path | None:
+    """最可能的那个旧根（出现次数最多）。给界面提示和兼容旧调用用。"""
+    roots = guess_old_roots(venv, current_root)
+    return roots[0] if roots else None

@@ -46,11 +46,11 @@ def cmd_inspect(args) -> int:
         for line in eps:
             print(f"    {line}")
 
-        old = venvfix.guess_old_root(v, root)
-        if old:
+        olds = venvfix.guess_old_roots(v, root)
+        for old in olds:
             print(f"  ⚠ 它记录的旧项目路径：{old}")
 
-        problems = venvfix.verify(v, old)
+        problems = venvfix.verify(v, olds[0] if olds else None)
         if problems:
             print("  ⚠ 自检问题：")
             for p in problems:
