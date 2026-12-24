@@ -3,5 +3,5 @@
 完全基于标准库，不依赖任何第三方包。
 """
 
-__version__ = "1.0.1"
+__version__ = "1.1.0"
 __all__ = ["paths", "venvfix", "idefix", "project"]

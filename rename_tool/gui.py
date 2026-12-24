@@ -10,7 +10,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from . import batch, project, venvfix
+from . import batch, dnd, project, venvfix
 from . import ui_widgets as uw
 
 FONT = uw.FONT
@@ -87,6 +87,9 @@ class App(tk.Tk):
 
         self._init_style()
         self._build()
+        # 窗口建好后再挂拖放：回调只往队列里塞，不在窗口过程里碰 Tk
+        self._dnd = dnd.enable_file_drop(
+            self, lambda paths: self._queue.put(("drop", list(paths))))
         self.after(80, self._poll)
         # after(16) 想跑满 60fps 需要 1ms 定时器粒度，退出时归还
         uw.hires_timer(True)
@@ -379,7 +382,7 @@ class App(tk.Tk):
                                        kind="primary", k=self.k, outer=BG,
                                        size=11, height=38, padx=26)
         self.btn_start.pack(side="right")
-        tk.Label(bot, text="改名前建议先关掉 PyCharm，否则目录被占用会改不动。",
+        tk.Label(bot, text="改名前先关 PyCharm · 也可以把文件夹直接拖进窗口。",
                  bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
 
     def _build_batch_tab(self, tab: tk.Frame) -> None:
@@ -524,7 +527,7 @@ class App(tk.Tk):
         self.btn_batch.pack(side="right")
         self.lbl_bhint = tk.Label(
             bot, bg=BG, fg=MUTED, font=(FONT, 9),
-            text="规则基于原目录名计算，连点两次不会叠加。")
+            text="规则基于原目录名计算，连点两次不会叠加 · 也可直接拖入项目或文件夹。")
         self.lbl_bhint.pack(side="left")
 
     def _build_repair_tab(self, tab: tk.Frame) -> None:
@@ -553,8 +556,8 @@ class App(tk.Tk):
                                         kind="primary", k=self.k, outer=BG,
                                         size=11, height=38, padx=26)
         self.btn_repair.pack(side="right")
-        tk.Label(bot, text="只修虚拟环境，不动目录名。", bg=BG, fg=MUTED,
-                 font=(FONT, 9)).pack(side="left")
+        tk.Label(bot, text="只修虚拟环境，不动目录名 · 也可以把文件夹拖进来。",
+                 bg=BG, fg=MUTED, font=(FONT, 9)).pack(side="left")
 
     def _build_log(self) -> tk.Frame:
         wrap = uw.RoundedFrame(self, fill=INSET, border=uw.BORDER_DIM,
@@ -624,6 +627,8 @@ class App(tk.Tk):
                             self._mark_row(item[1], item[2])
                         elif kind == "batchdone":
                             self._finish_batch(*item[1:])
+                        elif kind == "drop":
+                            self._on_drop(item[1])
                     else:
                         self._append_log(item)
                 except Exception:      # noqa: BLE001
@@ -643,6 +648,85 @@ class App(tk.Tk):
         self.configure(cursor="watch" if busy else "")
         if busy:
             self._set_status("执行中", uw.PURPLE)
+
+    # ------------------------------------------------------------------ 拖入
+
+    def _on_drop(self, raw_paths: list[str]) -> None:
+        """处理从资源管理器拖进来的路径。
+
+        单个文件夹：直接填进当前页并开始检测。
+        多个文件夹：自动切到批量页，像「加整个文件夹」那样识别项目。
+        """
+        if self._busy:
+            self._append_log("正在执行，拖进来的先不处理。")
+            return
+
+        dirs: list[Path] = []
+        seen: set[str] = set()
+        for raw in raw_paths:
+            try:
+                p = Path(os.path.abspath(raw))
+            except (OSError, ValueError):
+                continue
+            if p.is_file():
+                p = p.parent                 # 拖的是文件就按它所在的目录算
+            if not p.is_dir() or p.parent == p:
+                continue                     # 盘符根目录不要
+            key = os.path.normcase(str(p))
+            if key in seen:
+                continue
+            seen.add(key)
+            dirs.append(p)
+
+        if not dirs:
+            self._append_log("拖进来的东西里没有可用的文件夹。")
+            return
+
+        tab = int(self.var_tab.get())
+        if len(dirs) > 1 and tab != 1:
+            self._set_status("已拖入多个目录", uw.BLUE)
+            self.nb.select(1)                # 会自动切页
+            tab = 1
+
+        if tab == 1:
+            self._drop_into_batch(dirs)
+            return
+
+        target = dirs[0]
+        var = self.var_path2 if tab == 2 else self.var_path
+        old_name = Path(var.get().strip()).name if var.get().strip() else ""
+        var.set(str(target))
+        self._append_log(f"拖入：{target}")
+
+        if tab == 0:
+            cur = self.var_name.get().strip()
+            if not cur or cur == old_name:
+                self.var_name.set(target.name)
+            self.lbl_target.configure(text="已拖入，正在看这个项目…",
+                                      foreground=MUTED)
+            self._detect()
+        else:
+            self._detect_repair()
+
+    def _drop_into_batch(self, dirs: list[Path]) -> None:
+        to_add: list[Path] = []
+        skipped = 0
+        for p in dirs:
+            if batch.looks_like_project(p):
+                to_add.append(p)
+                continue
+            kids = batch.find_children(p)
+            if kids:
+                to_add.extend(kids)          # 拖的是装着多个项目的文件夹
+            else:
+                skipped += 1
+        added = self._batch_add_paths(to_add)
+        msg = f"拖入 {len(dirs)} 项 → 加入 {added} 个项目"
+        if skipped:
+            msg += f"（{skipped} 个不像项目，跳过）"
+        elif not added:
+            msg += "（都已在列表里）"
+        self._append_log(msg)
 
     # ------------------------------------------------------------------ 检测
 

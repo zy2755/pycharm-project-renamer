@@ -62,10 +62,12 @@ Fatal error in launcher: Unable to create process using 'D:\Projects\旧名字\.
 
 ![界面](docs/界面.png)
 
-1. 点「浏览…」选项目目录
+1. 点「浏览…」选项目目录，或者**直接把文件夹从资源管理器拖进窗口**
 2. 「新名称」会自动填上当前名字，改成你要的
 3. 看一眼检测结果（会告诉你找到几个虚拟环境、几个入口程序）
 4. 点「开始改名」
+
+拖拽是直接调 Windows 自带的 `WM_DROPFILES` 实现的，没有引入 `tkinterdnd2` 之类的第三方库（保持零依赖）。拖单个文件夹就填进当前页；一次拖进来多个，会自动切到「批量改名」页。
 
 改名前**请先关掉 PyCharm**，否则目录被占用会改不动（工具会提示你）。
 
@@ -110,7 +112,7 @@ pythonw PyCharm改名小助手.pyw "D:\Projects\甲" "D:\Projects\乙"
 
 ![批量页](docs/批量界面.png)
 
-1. 点「添加项目…」一个个加，或者点「**加整个文件夹…**」—— 它会自动认出这个文件夹下面哪些是项目（看 `.idea`、`.venv`、`*.py` 这些痕迹），不是一个项目的文件夹会被跳过
+1. 点「添加项目…」一个个加，或者点「**加整个文件夹…**」—— 它会自动认出这个文件夹下面哪些是项目（看 `.idea`、`.venv`、`*.py` 这些痕迹），不是一个项目的文件夹会被跳过。也可以**直接把多个文件夹一起拖进窗口**（拖进一个装着项目的父目录，会自动展开成里面的子项目）
 2. 填「命名规则」：前缀 / 后缀 / 把…换成，然后点「应用到全部」或「只应用选中」
 3. 也可以直接**双击表格里「新名称」那一格**单改某一个
 4. 点「开始批量改名」
@@ -193,11 +195,13 @@ rename_tool/
   idefix.py             .idea 配置修复
   project.py            改名总流程、预检、回滚
   batch.py              批量：扫项目、命名规则、逐项执行
+  dnd.py                Windows 拖放（DragAcceptFiles + WM_DROPFILES，零依赖）
   gui.py                图形界面（深色亚克力主题）
   ui_widgets.py         自绘控件：圆角卡片/渐变页眉/分段/开关/指标卡/滚动条
 tests/
   e2e.py                端到端测试（造真项目、真 venv 来跑）
   e2e_batch.py          批量模式的端到端测试
+  e2e_drop.py           拖拽测试：真发 WM_DROPFILES 消息 + 界面路由断言
   make_lab.py           造仿真 PyCharm 项目
   gui_smoke.py          界面冒烟测试
   gui_batch_smoke.py    批量界面冒烟（真的点一次「开始」）
@@ -212,6 +216,7 @@ tests/
 ```bash
 python tests/e2e.py
 python tests/e2e_batch.py
+python tests/e2e_drop.py    # 拖拽（会短暂建一个隐藏窗口）
 python tests/ui_flow.py     # 三页交互流程（造真 venv，约一分钟）
 python tests/ui_smooth.py   # 切页/开关动效帧率与抗锯齿检查
 ```
@@ -231,7 +236,9 @@ python tests/ui_smooth.py   # 切页/开关动效帧率与抗锯齿检查
 
 ## 兼容性说明
 
-- **Windows 10 / 11**，实测在 Windows 11 家庭中文版 + Python 3.10 / 3.13 / 3.14 下通过全部测试（28 + 34 项断言）。
+- **Windows 10 / 11**，实测在 Windows 11 家庭中文版 + Python 3.10 / 3.13 / 3.14 下通过全部测试（35 + 34 + 16 项断言）。
+- **界面在 Tk 8.6 和 Tk 9 下都能正常渲染**：自绘抗锯齿控件在 Tk 9 用 `#rrggbbaa` 透明色，在 Tk 8.6（Python 3.13 及更早自带）会退回「与画布底色预混合」的写法，视觉一致。
+- **文件拖拽仅 Windows 可用**（非 Windows 上自动跳过，其余功能不受影响）。
 - **不用虚拟环境的项目**照样能改名（只改目录 + `.idea`）。
 - **多个虚拟环境**（比如 `.venv` 和 `venv` 并存）会逐个处理。
 - **跨盘移动**不在范围内 —— 这是改名，不是搬移。

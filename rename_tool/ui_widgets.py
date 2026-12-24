@@ -103,6 +103,38 @@ def _rgba(c: str, a: float) -> str:
     return "#%02x%02x%02x%02x" % (r, g, b, max(0, min(255, round(a * 255))))
 
 
+def _supports_alpha(master) -> bool:
+    """PhotoImage 是否支持 #rrggbbaa（Tk 9 支持，Tk 8.6 不支持）。"""
+    try:
+        root = master._root()
+    except Exception:      # noqa: BLE001
+        root = master
+    cached = getattr(root, "_hw_alpha_ok", None)
+    if cached is not None:
+        return cached
+    ok = False
+    try:
+        probe = tk.PhotoImage(master=master, width=1, height=1)
+        probe.put("#00000000", to=(0, 0, 1, 1))
+        ok = True
+    except Exception:      # noqa: BLE001
+        ok = False
+    try:
+        root._hw_alpha_ok = ok
+    except Exception:      # noqa: BLE001
+        pass
+    return ok
+
+
+def _blend(base: str, under: str, t: float) -> str:
+    """按权重 t 把 base 叠在 under 上，返回不透明的 #rrggbb。"""
+    r1, g1, b1 = _rgb(base)
+    r2, g2, b2 = _rgb(under)
+    return "#%02x%02x%02x" % (round(r1 * t + r2 * (1 - t)),
+                              round(g1 * t + g2 * (1 - t)),
+                              round(b1 * t + b2 * (1 - t)))
+
+
 def _rr_span_at(x0, y0, x1, y1, r, yc):
     """圆角矩形在连续高度 yc 处的 [xl, xr) 区间；None = 该行无覆盖。"""
     if yc <= y0 or yc >= y1:
@@ -165,6 +197,21 @@ def aa_photo(master, w, h, layers):
     边缘像素按 2D 覆盖率与「下层固色」解析合成（上下左右都抗锯齿）。
     color 为 fn(x) 时是横向渐变，配 col_at 整列 put。"""
     img = tk.PhotoImage(master=master, width=w, height=h)
+    # Tk 8.6 的 PhotoImage 不认 #rrggbbaa：边缘像素只能直接和画布底色混好
+    alpha_ok = _supports_alpha(master)
+    backdrop = "#000000"
+    if not alpha_ok:
+        try:
+            backdrop = master.cget("bg")
+        except Exception:      # noqa: BLE001
+            backdrop = "#000000"
+        if not (isinstance(backdrop, str) and backdrop.startswith("#")
+                and len(backdrop) == 7):
+            try:
+                r, g, b = master.winfo_rgb(backdrop)
+                backdrop = "#%02x%02x%02x" % (r >> 8, g >> 8, b >> 8)
+            except Exception:  # noqa: BLE001
+                backdrop = "#000000"
     prev = None
     for sat, color, cat in layers:
         fn = color if callable(color) else None
@@ -201,13 +248,10 @@ def aa_photo(master, w, h, layers):
                     if (pa and pb and pa[0] <= xe and xe + 1 <= pa[1]
                             and pb[0] <= xe and xe + 1 <= pb[1]):
                         under = pc(xe) if callable(pc) else pc
+                if under is None and not alpha_ok:
+                    under = backdrop
                 if under is not None:
-                    t = 1 - cov
-                    r1, g1, b1 = _rgb(base)
-                    r2, g2, b2 = _rgb(under)
-                    img.put("#%02x%02x%02x" % (round(r1 * cov + r2 * t),
-                                               round(g1 * cov + g2 * t),
-                                               round(b1 * cov + b2 * t)),
+                    img.put(_blend(base, under, cov),
                             to=(xe, y, xe + 1, y + 1))
                 else:
                     img.put(_rgba(base, cov), to=(xe, y, xe + 1, y + 1))
